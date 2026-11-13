@@ -28,10 +28,11 @@ export interface Taken {
 /**
  * A board label's glyph box, in ems of its font: every label is set in
  * JetBrains Mono caps and digits, which advance 0.6em plus the 0.06em of
- * letter spacing, rise to the cap height above the baseline, and drop a
- * little below it only for a slash.
+ * letter spacing (the browser measures a spaced label at up to 0.68em a
+ * character, so that is what is kept), rise to the cap height above the
+ * baseline, and drop a little below it only for a slash.
  */
-export const GLYPH = { advance: 0.66, top: -0.78, bottom: 0.12 } as const;
+export const GLYPH = { advance: 0.68, top: -0.78, bottom: 0.12 } as const;
 
 /** Board units kept between two labels, so they never touch. */
 const GAP = 2;
@@ -95,7 +96,9 @@ const clearOf = (q: Quad, quads: readonly Quad[]) => !quads.some((t) => quadsOve
 /** A node on the board: its disc and a choice's ring are marks; a choice's number is a label. */
 export function addNode(taken: Taken, p: Point): void {
   taken.marks.push(box(p.x - 18, p.y - 12, p.x + 18, p.y + 12));
-  taken.text.push(box(p.x - 11, p.y - 11, p.x + 11, p.y + 11));
+  // The number's glyph (13px, set on its middle at the node: from its cap height above the node to
+  // half of it below), with the gap every label keeps.
+  taken.text.push(box(p.x - 4.5 - GAP, p.y - 10 - GAP, p.x + 4.5 + GAP, p.y + 5 + GAP));
 }
 
 /** A wall camera: its housing, and its id (see `CameraPiece`). */
@@ -127,7 +130,7 @@ export const PAWN_SPOTS: readonly LabelSpot[] = [
 
 /**
  * Of the `candidates` clear of every label `taken`, the first that covers
- * the fewest of its marks; the first candidate when none is clear. Its box
+ * the fewest of its marks; when none is clear, the one covering the fewest labels. Its box
  * is added to `taken`.
  */
 function choose<T extends { quad: Quad }>(candidates: readonly T[], taken: Taken): T {
@@ -142,7 +145,9 @@ function choose<T extends { quad: Quad }>(candidates: readonly T[], taken: Taken
       if (covered === 0) break;
     }
   }
-  const pick = chosen ?? candidates[0];
+  // None clears every label: the one that covers the fewest.
+  const textHits = (c: T) => taken.text.filter((t) => quadsOverlap(c.quad, t)).length;
+  const pick = chosen ?? candidates.reduce((best, c) => (textHits(c) < textHits(best) ? c : best));
   taken.text.push(pick.quad);
   return pick;
 }

@@ -5,7 +5,10 @@
 // the pair when it fails.
 import { describe, expect, it } from "vitest";
 import { FIXTURE_FLOORS } from "@/adapters/matterport/fake";
-import { LevelManifest } from "@/domain";
+import { CrewPlan, LevelManifest } from "@/domain";
+import { ghostOf } from "@/components/plan/crew-reply";
+import { validatePlan } from "@/level/validate-plan";
+import crewF1 from "../../../fixtures/llm/crew-F1.json";
 import { act, createRun, type Action, type RunState } from "@/engine";
 import { placeLevel } from "@/level/placer";
 import cached from "../../../data/levels/F1.json";
@@ -53,7 +56,9 @@ function drawn(run: RunState, ghost: GhostPlan | null = null): { name: string; q
     }),
     ...choices.flatMap((c) => {
       const p = atNode(c.nodeId);
-      const digit = { name: `choice ${c.key}`, quad: box(p.x - 4, p.y - 5, p.x + 4, p.y + 5) };
+      // The number as the smoke spec measures it in the browser (13px, 8.2 wide, its box from the
+      // cap height above the node to below it), and as it is drawn, centred on the node.
+      const digit = { name: `choice ${c.key}`, quad: box(p.x - 4.1, p.y - 9.6, p.x + 4.1, p.y + 4.5) };
       return c.kind === "pick" ? [digit, { name: "PICK", quad: textBox(p.x + 16, p.y - 14, 8, MARK_FONT, "start", 0) }] : [digit];
     }),
     ...standing
@@ -99,15 +104,11 @@ describe("the board's labels (#68)", () => {
     expect(collisions(drawn(createRun(placed.level)))).toEqual([]);
   });
 
-  it("keeps the plan's marks clear of the rooms' names on beat 4", () => {
-    const ghost: GhostPlan = {
-      path: [],
-      marks: [
-        { nodeId: "fl-lobby", kind: "wait", label: "WAIT · T1" },
-        { nodeId: "dc-mid", kind: "sighting", label: "C2 · T12" },
-        { nodeId: "dc-east", kind: "wait", label: "WAIT · T12" },
-      ],
-    };
+  it("keeps the plan's marks clear of the rooms' names on beat 4, for the crew's recorded demo plan", () => {
+    // The demo order's recorded answer, checked on the board and drawn as Plan draws it.
+    const demo = CrewPlan.parse(crewF1.replies.find((r) => r.id === "dock-wait")!.plan);
+    const ghost: GhostPlan = ghostOf(validatePlan(placed, demo));
+    expect(ghost.marks.map((m) => m.label)).toEqual(expect.arrayContaining(["C2 · T12", "WAIT · T12"]));
     expect(collisions(drawn(createRun(placed.level), ghost))).toEqual([]);
   });
 

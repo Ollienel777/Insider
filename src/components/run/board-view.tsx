@@ -789,7 +789,7 @@ const PAWN_FONT = PIECE_FONT;
 /** "PICK 0/2": the PICK label beside a door's badge (`ChoiceHint`). */
 const PICK_CHARS = 8;
 
-/** A plan mark's label: right of its ring, above it for a sighting and below for a wait, then the other way, then left. */
+/** A plan mark's label: right of its ring, above it for a sighting and below for a wait, then the other way, then left, then centred. */
 function ghostSpots(kind: GhostPlan["marks"][number]["kind"]): LabelSpot[] {
   const right = DISC.rx + 10;
   const above = -DISC.ry - 6;
@@ -800,6 +800,8 @@ function ghostSpots(kind: GhostPlan["marks"][number]["kind"]): LabelSpot[] {
     { x: right, y: second, anchor: "start" },
     { x: -right, y: first, anchor: "end" },
     { x: -right, y: second, anchor: "end" },
+    { x: 0, y: first < 0 ? first - 6 : first + 6, anchor: "middle" },
+    { x: 0, y: second < 0 ? second - 6 : second + 6, anchor: "middle" },
   ];
 }
 
