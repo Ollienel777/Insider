@@ -2,7 +2,7 @@
 // `{facts}`, the drill's numbers and room names (src/drill/facts.ts), checked
 // against a strict schema, so no node, coordinate or edge can arrive here.
 // Answers `NarrativeAnswer`.
-import { narrateDrill, NoNarrativeError } from "@/agents/drill";
+import { narrateDrill, NarratorUnavailableError, NoNarrativeError } from "@/agents/drill";
 import { DrillFacts } from "@/drill";
 
 export async function POST(request: Request): Promise<Response> {
@@ -20,7 +20,9 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json(await narrateDrill(parsed.data));
   } catch (error) {
     if (error instanceof NoNarrativeError) return Response.json({ error: error.message }, { status: 404 });
-    const message = error instanceof Error ? error.message : String(error);
-    return Response.json({ error: `the narrator could not answer: ${message}` }, { status: 500 });
+    // A failed live call is worth a retry (503); anything else is a bug, logged here and not echoed to the browser.
+    if (error instanceof NarratorUnavailableError) return Response.json({ error: error.message }, { status: 503 });
+    console.error("POST /api/drill/narrative:", error);
+    return Response.json({ error: "the narrator could not answer" }, { status: 500 });
   }
 }

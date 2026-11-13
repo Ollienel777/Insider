@@ -149,9 +149,19 @@ describe("the drill panel", () => {
       for (const post of run.report.wardenPosts) expect(t).toContain(`door ${post.doorId}`);
     }
     expect(text(panel(busiest))).toContain("East Stair (Stair A) is the stair most occupants would use (57 of 99)");
-    // The bottleneck's figures are the whole room's, over all of its nodes.
-    expect(text(panel(busiest))).toContain("Across the room, up to 53 queued at once, 2,668 s of waiting in all; 99 of 99 pass through it.");
-    expect(text(panel(staged))).toContain("Across the room, up to 2 queued at once, 8 s of waiting in all; 6 of 6 pass through it.");
+    // The bottleneck's figures are the whole room's, over all of its nodes. The queue is people waiting to get into
+    // or along the room, never "in" it, and the sum of everyone's waits is person-seconds, never seconds.
+    expect(text(panel(busiest))).toContain(
+      "98 people waited to get into or along it, up to 53 at once. The longest wait was 83 s (2,668 person-seconds in all). 99 of 99 pass through it.",
+    );
+    expect(text(panel(staged))).toContain(
+      "3 people waited to get into or along it, up to 2 at once. The longest wait was 4 s (8 person-seconds in all). 6 of 6 pass through it.",
+    );
+    for (const run of [staged, busiest]) {
+      const t = text(panel(run));
+      expect(t).not.toMatch(/\b(?:queued?|wait(?:ed|ing)?)\b[^.]*\bin (?:it|the room)\b/);
+      expect(t).not.toMatch(/[\d,]+ s of waiting/);
+    }
   });
 
   it("ticks each zone as its last occupant reaches a stair", () => {
@@ -229,6 +239,10 @@ describe("the narrator request and panel", () => {
     );
     expect(waiting).toContain('data-testid="recorded-chip"');
     expect(waiting).toContain('data-testid="narrative-skeleton"');
+    // While the playback runs, the words' full height is already held under the skeleton, so nothing below moves
+    // when they replace it.
+    expect(waiting).toContain('data-testid="narrative-reserve"');
+    expect(text(waiting)).toContain("Floor 22 holds 6 people.");
     const started = renderToStaticMarkup(<DrillNarrativePanel load={{ status: "ready", answer }} start onRetry={() => {}} />);
     expect(started).toContain('data-testid="narrative-text"');
     // Every word keeps its place before it streams in, so nothing shifts.
@@ -236,7 +250,10 @@ describe("the narrator request and panel", () => {
   });
 
   it("keeps door ids and hyphenated numbers whole, with or without a digit", () => {
-    for (const word of ["(d-server-closet):", "(d-records-room)", "(d-2210-south)", "2202-2205"]) expect(keepsWhole(word), word).toBe(true);
+    // The board's own labels use an en dash ("Suites 2206–2209"); an ASCII hyphen is kept whole too.
+    for (const word of ["(d-server-closet):", "(d-records-room)", "(d-2210-south)", "2206–2209", "2206–2209,", "2202-2205"]) {
+      expect(keepsWhole(word), word).toBe(true);
+    }
     for (const word of ["Stair", "well-lit", "(Stair"]) expect(keepsWhole(word), word).toBe(false);
   });
 

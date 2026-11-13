@@ -132,8 +132,8 @@ describe("the drill on F1 (Halvorsen Tower), its real floor and occupancy", () =
     ]);
     expect(report.bottleneck).not.toBeNull();
     const waits = report.occupants.reduce((s, o) => s + o.waitedS, 0);
-    expect(report.bottleneck!.waitS).toBeGreaterThan(0);
-    expect(report.bottleneck!.waitS).toBeLessThanOrEqual(waits);
+    expect(report.bottleneck!.personSeconds).toBeGreaterThan(0);
+    expect(report.bottleneck!.personSeconds).toBeLessThanOrEqual(waits);
   });
 
   it("drills a busy floor with a one-word switch", () => {
@@ -216,7 +216,9 @@ describe("the walk", () => {
     const r = simulateDrill(buildingWith(4), floor, { floor: 5 });
     expect(r.occupants.map((o) => o.clearedAtS)).toEqual([1, 2, 3, 4]);
     expect(r.occupants.map((o) => o.waitedS)).toEqual([0, 1, 2, 3]);
-    expect(r.bottleneck).toMatchObject({ nodeId: "x", label: "Stair A", waitS: 6, peakQueue: 3, throughput: 4 });
+    expect(r.bottleneck).toMatchObject({ nodeId: "x", label: "Stair A", personSeconds: 6, peakQueue: 3, throughput: 4 });
+    // Three of the four wait, for 1, 2 and 3 s: the total is person-seconds, the longest is a time on the clock.
+    expect(r.bottleneck).toMatchObject({ waiters: 3, longestWaitS: 3 });
     expect(r.scenario.blockedStair).toBeNull();
     expect(r.scenario.rule).toBe("The floor has one stair, so none is blocked");
   });
@@ -456,7 +458,7 @@ describe("the report's stated rules (R3-M1, R4-M1, R4-M2, R4-M4)", () => {
     expect(r.occupants.filter((o) => o.roomId === "c")).toHaveLength(1);
     expect(r.occupants.find((o) => o.roomId === "c")!.waitedS).toBe(0);
     // Both stairs held one person back one second; the west one took three people.
-    expect(r.bottleneck).toMatchObject({ nodeId: "ws", waitS: 1, throughput: 3 });
+    expect(r.bottleneck).toMatchObject({ nodeId: "ws", personSeconds: 1, throughput: 3 });
 
     const even = floorOf({
       rooms: rooms.filter(([id]) => id !== "c"),
@@ -464,6 +466,6 @@ describe("the report's stated rules (R3-M1, R4-M1, R4-M2, R4-M4)", () => {
       edges: [["a1", "es", "d-e"], ["b1", "ws", "d-w"]],
     });
     const tie = simulateDrill(buildingWith(4), even, { floor: 5, blockedStair: null });
-    expect(tie.bottleneck).toMatchObject({ nodeId: "es", waitS: 1, throughput: 2 });
+    expect(tie.bottleneck).toMatchObject({ nodeId: "es", personSeconds: 1, throughput: 2 });
   });
 });

@@ -7,7 +7,15 @@ import { ScriptedChatModel } from "@/adapters/llm";
 import { FIXTURE_FLOORS } from "@/adapters/matterport/fake";
 import { drillFacts, simulateDrill, type DrillFacts, type DrillFloorChoice } from "@/drill";
 import { POST } from "../../app/api/drill/narrative/route";
-import { loadDrillRecording, matchNarrative, narrateDrill, NARRATOR_PROMPT_HEAD, narratorMessages } from "./index";
+import {
+  loadDrillRecording,
+  matchNarrative,
+  narrateDrill,
+  NarratorUnavailableError,
+  NARRATOR_PROMPT_HEAD,
+  narratorMessages,
+  narratorSystemPrompt,
+} from "./index";
 
 const F1 = FIXTURE_BUILDINGS.find((b) => b.id === "F1")!;
 const FLOOR = FIXTURE_FLOORS.F1;
@@ -63,6 +71,14 @@ describe("the narrator's prompt", () => {
     for (const id of nodeIds) expect(text, id).not.toMatch(new RegExp(`\\b${id}\\b`));
     for (const word of ['\\"x\\"', '\\"y\\"', '\\"edges\\"', '\\"rect\\"', '\\"nodes\\"']) expect(text).not.toContain(word);
   });
+
+  it("says where the queue stands and what unit its total is in", () => {
+    const prompt = narratorSystemPrompt();
+    expect(prompt).toMatch(/get into or along/);
+    expect(prompt).toMatch(/never say\s+they queue or wait "in" it/);
+    expect(prompt).toMatch(/call\s+it person-seconds, never seconds/);
+    expect(prompt).not.toMatch(/"waitS"/);
+  });
 });
 
 describe("narrateDrill", () => {
@@ -108,6 +124,13 @@ describe("narrateDrill", () => {
       selection: { model, mode: "live", provider: "anthropic", reason: "test" },
     });
     expect(answer).toMatchObject({ recorded: true, reason: "error", recording: "floor-21-busiest" });
+  });
+
+  it("live, reports the model's failure, not 'nothing recorded', when no recording can stand in", async () => {
+    const model = new ScriptedChatModel({ script: { id: "empty", agents: [{ agent: "other", systemIncludes: "nobody", turns: [{ content: "" }] }] } });
+    const failed = narrateDrill(factsFor(8), { selection: { model, mode: "live", provider: "anthropic", reason: "test" } });
+    await expect(failed).rejects.toBeInstanceOf(NarratorUnavailableError);
+    await expect(failed).rejects.toThrow(/the model did not answer/);
   });
 });
 

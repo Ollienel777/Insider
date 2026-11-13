@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { DrillReport as DrillNarrative } from "@/domain";
 import type { DrillFacts } from "@/drill";
+import { cn } from "@/lib/utils";
 import { useReducedMotion } from "./use-reduced-motion";
 
 /** What `POST /api/drill/narrative` answers. */
@@ -103,7 +104,18 @@ export function DrillNarrativePanel({
         <p className="text-sm text-text-2">
           Off for a live scan: the floor&apos;s plan stays in this browser, so nothing about it goes to a model.
         </p>
-      ) : load.status === "loading" || (answer && !start) ? (
+      ) : answer && !start ? (
+        // The answer is in but the playback is not done: hold the words' full height under the skeleton, so
+        // the bottleneck and the rest below stay where they are when the words replace it.
+        <div className="relative">
+          <Streamed narrative={answer.narrative} shown={0} reserve />
+          <div data-testid="narrative-skeleton" className="absolute inset-x-0 top-0 flex flex-col gap-2">
+            <Skeleton className="h-4" />
+            <Skeleton className="h-4" />
+            <Skeleton className="h-4 w-4/5" />
+          </div>
+        </div>
+      ) : load.status === "loading" ? (
         <div data-testid="narrative-skeleton" className="flex flex-col gap-2">
           <Skeleton className="h-4" />
           <Skeleton className="h-4" />
@@ -123,17 +135,23 @@ export function DrillNarrativePanel({
   );
 }
 
-/** A word that must not break at its hyphens: a door id ("(d-server-closet):"), or a hyphenated number ("2202-2205"). */
+/**
+ * A word that must not break at its hyphens or dashes: a door id ("(d-server-closet):"), or a number range,
+ * with a hyphen or the en dash the board's labels use ("2206–2209").
+ */
 export function keepsWhole(word: string): boolean {
-  return /\bd-[a-z0-9-]+/.test(word) || (/\d/.test(word) && word.includes("-"));
+  return /\bd-[a-z0-9-]+/.test(word) || (/\d/.test(word) && /[-–]/.test(word));
 }
 
 function wordsOf(narrative: DrillNarrative): number {
   return [narrative.scenario, ...narrative.recommendations].reduce((n, s) => n + s.split(/\s+/).length, 0);
 }
 
-/** The narrative with its first `shown` words visible; the rest keeps its space, so nothing shifts as it streams. */
-function Streamed({ narrative, shown }: { narrative: DrillNarrative; shown: number }) {
+/**
+ * The narrative with its first `shown` words visible; the rest keeps its space, so nothing shifts as it streams.
+ * With `reserve`, an invisible copy that only holds the space.
+ */
+function Streamed({ narrative, shown, reserve = false }: { narrative: DrillNarrative; shown: number; reserve?: boolean }) {
   const texts = [narrative.scenario, ...narrative.recommendations];
   const counts = texts.map((t) => t.split(/\s+/).length);
   // The words before each part, so each part knows how many of its own are shown.
@@ -143,24 +161,35 @@ function Streamed({ narrative, shown }: { narrative: DrillNarrative; shown: numb
     const visible = Math.max(0, Math.min(words.length, shown - before[index]));
     return (
       <>
-        {words.slice(0, visible).map((word, i) => (
+        {words.map((word, i) => (
           <Fragment key={i}>
             {i > 0 ? " " : ""}
-            {keepsWhole(word) ? <span className="whitespace-nowrap">{word}</span> : word}
+            {i < visible ? (
+              keepsWhole(word) ? (
+                <span className="whitespace-nowrap">{word}</span>
+              ) : (
+                word
+              )
+            ) : (
+              // An unshown word wraps exactly as it will once shown, so nothing reflows as the words stream in.
+              <span aria-hidden className={cn("invisible", keepsWhole(word) && "whitespace-nowrap")}>
+                {word}
+              </span>
+            )}
           </Fragment>
         ))}
-        {visible < words.length ? (
-          <span aria-hidden className="invisible">
-            {visible > 0 ? " " : ""}
-            {words.slice(visible).join(" ")}
-          </span>
-        ) : null}
       </>
     );
   };
   const done = shown >= wordsOf(narrative);
   return (
-    <div data-testid="narrative-text" data-done={done} aria-busy={!done} className="flex flex-col gap-3">
+    <div
+      data-testid={reserve ? "narrative-reserve" : "narrative-text"}
+      data-done={reserve ? undefined : done}
+      aria-busy={reserve ? undefined : !done}
+      aria-hidden={reserve || undefined}
+      className={cn("flex flex-col gap-3", reserve && "invisible")}
+    >
       <p className="text-base text-text-1">{part(0)}</p>
       <ol className="flex flex-col gap-1.5">
         {narrative.recommendations.map((_, i) => (

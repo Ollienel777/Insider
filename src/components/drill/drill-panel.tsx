@@ -115,9 +115,8 @@ export function DrillPanel({
             <p data-testid="bottleneck" className="text-base text-text-1">
               {report.bottleneck.label}
             </p>
-            <p className="text-sm text-text-2">
-              Across the room, up to {report.bottleneck.peakQueue} queued at once, {seconds(report.bottleneck.waitS)} of
-              waiting in all; {report.bottleneck.throughput} of {report.headcount.count} pass through it.
+            <p data-testid="bottleneck-figures" className="text-sm text-text-2">
+              {bottleneckLine(report.bottleneck, report.headcount.count)}
             </p>
           </>
         ) : (
@@ -222,6 +221,20 @@ export function DrillPanel({
         ) : null}
       </section>
     </div>
+  );
+}
+
+/**
+ * The bottleneck's figures as an operator reads them. The queue is booked to the room people wait to get into
+ * or along (`Bottleneck`), so the line never puts it "in" the room; and the sum of everyone's waits is
+ * person-seconds, so the line leads with the longest single wait, a time on the clock.
+ */
+export function bottleneckLine(b: NonNullable<DrillReport["bottleneck"]>, headcount: number): string {
+  const people = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "person" : "people"}`;
+  return (
+    `${people(b.waiters)} waited to get into or along it, up to ${b.peakQueue.toLocaleString("en-US")} at once. ` +
+    `The longest wait was ${seconds(b.longestWaitS)} (${b.personSeconds.toLocaleString("en-US")} person-seconds in all). ` +
+    `${b.throughput.toLocaleString("en-US")} of ${headcount.toLocaleString("en-US")} pass through it.`
   );
 }
 

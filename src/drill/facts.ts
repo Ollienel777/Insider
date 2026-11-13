@@ -28,9 +28,19 @@ export const DrillFacts = z
     baselineS: Count,
     allClear: z.boolean(),
     stranded: Count,
-    /** The room where the most time was spent queued; every figure is the whole room's (see `Bottleneck`). */
+    /**
+     * The room people spent the most time queued to get into or along; every figure is the whole room's
+     * (see `Bottleneck`). `personSeconds` is a sum over people, not a span of time on the clock.
+     */
     bottleneck: z
-      .object({ label: Label, waitS: Count, peakQueue: Count, throughput: Count })
+      .object({
+        label: Label,
+        peakQueue: Count,
+        waiters: Count,
+        longestWaitS: Count,
+        personSeconds: Count,
+        throughput: Count,
+      })
       .strict()
       .nullable(),
     zones: z
@@ -73,8 +83,10 @@ export function drillFacts(report: DrillReport, baseline: DrillReport, floor: Fl
     bottleneck: report.bottleneck
       ? {
           label: report.bottleneck.label,
-          waitS: report.bottleneck.waitS,
           peakQueue: report.bottleneck.peakQueue,
+          waiters: report.bottleneck.waiters,
+          longestWaitS: report.bottleneck.longestWaitS,
+          personSeconds: report.bottleneck.personSeconds,
           throughput: report.bottleneck.throughput,
         }
       : null,

@@ -4,7 +4,9 @@
 // must be turned toward a stair it already uses, or that one node's queue is a
 // whole room's. These tests read each sentence and fail on any number they
 // cannot tie to a fact of what the sentence names, and on any claim the facts
-// contradict.
+// contradict. A queue is booked to the room people wait to get into or along
+// (src/drill/simulate.ts, `Bottleneck`), so a sentence may not put the queue
+// "in" the room, and a sum of everyone's waits is person-seconds, never seconds.
 import { describe, expect, it } from "vitest";
 import { FIXTURE_BUILDINGS } from "@/adapters/costar/fake";
 import { FIXTURE_FLOORS } from "@/adapters/matterport/fake";
@@ -24,7 +26,8 @@ function factsFor(floor: DrillFloorChoice): DrillFacts {
 /** Spelled-out amounts, which would slip past the number check. */
 const NUMBER_WORDS =
   /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|fifty|hundred|single|dozen|half|double|twice|both|nobody|no one|none)\b/i;
-const QUEUE_WORDS = /\b(queue|queues|queued|queueing|wait|waits|waiting|choke|bottleneck|deep|crowd|crowds|crowded)\b/i;
+const QUEUE_WORDS = /\b(queue|queues|queued|queueing|wait|waits|waited|waiting|choke|bottleneck|deep|crowd|crowds|crowded)\b/i;
+const QUEUE_VERB = "(?:queue|queues|queued|queueing|wait|waits|waited|waiting|stand|stands|standing|crowd|crowds|crowded)";
 const NUMBER = /\d{1,3}(?:,\d{3})+(?!\d)|\d+(?:\.\d+)?/g;
 const num = (text: string) => Number(text.replace(/,/g, ""));
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -58,7 +61,10 @@ function unsupportedClaims(facts: DrillFacts, narrative: DrillNarrative): string
       allowed.add(z.occupants).add(z.rerouted);
       if (z.clearedAtS !== null) allowed.add(z.clearedAtS);
     }
-    if (namesBottleneck) allowed.add(bottleneck.waitS).add(bottleneck.peakQueue).add(bottleneck.throughput);
+    if (namesBottleneck) {
+      allowed.add(bottleneck.peakQueue).add(bottleneck.waiters).add(bottleneck.longestWaitS).add(bottleneck.personSeconds);
+      allowed.add(bottleneck.throughput);
+    }
     if (blockedStair && s.includes(blockedStair)) allowed.add(facts.wouldUse);
     let bare = s;
     for (const label of labels) bare = bare.split(label).join("#");
@@ -74,16 +80,50 @@ function unsupportedClaims(facts: DrillFacts, narrative: DrillNarrative): string
       else if (!s.includes(post.label)) fail(`names ${door} without its room, ${post.label}`);
     }
 
-    // Queues: only the bottleneck room queues, with the whole room's figures.
+    // Queues: only the bottleneck room queues, with the whole room's figures, each stated as what it is.
     if (QUEUE_WORDS.test(s)) {
       if (!bottleneck) fail("speaks of a queue, but nobody queued");
       else if (!namesBottleneck) fail(`speaks of a queue without naming the bottleneck, ${bottleneck.label}`);
       else {
-        for (const m of s.matchAll(/up to (\d[\d,]*)/g)) {
-          if (num(m[1]) !== bottleneck.peakQueue) fail(`says up to ${m[1]} queue, but the room's peak is ${bottleneck.peakQueue}`);
+        const { label, peakQueue, waiters, longestWaitS, personSeconds, throughput } = bottleneck;
+        const room = `(?:it|the room|(?:the )?${escape(label)})`;
+        // Where: people wait to get into or along the room (at its doorway, or for the way ahead), not "in" it.
+        const queueIn = new RegExp(`\\b${QUEUE_VERB}\\b[^.;:]*?\\b(?:in|inside|within) ${room}(?![\\w-])`, "i");
+        // "In the Dock Corridor, up to 2 people queue", but not "a warden in the Main Corridor to keep its queue moving".
+        const inQueue = new RegExp(
+          `\\b(?:in|inside|within) (?:the )?${escape(label)},?\\s+(?:(?:up to|all|some|the) )?(?:[\\d,]+ )?(?:people |of them )?(?:at once )?${QUEUE_VERB}\\b`,
+          "i",
+        );
+        if (queueIn.test(s) || inQueue.test(s)) {
+          fail(`puts the queue in ${label}, but it counts people waiting to get into or along it, many of them outside it`);
         }
-        for (const m of s.matchAll(/(\d[\d,]*) s of waiting/g)) {
-          if (num(m[1]) !== bottleneck.waitS) fail(`says ${m[1]} s of waiting, but the room's total is ${bottleneck.waitS}`);
+        // Units: everyone's waits added up are person-seconds, never seconds on the clock.
+        if (/\d[\d,]*\s*(?:s|secs?|seconds?|minutes?|mins?)\b(?!-)\s+(?:of\s+)?(?:waiting|queueing|queuing|wait|queue)\b/i.test(s)) {
+          fail("states a sum of waits as seconds, which reads as time on the clock; it is person-seconds");
+        }
+        for (const m of s.matchAll(/(\d[\d,]*) person-seconds/g)) {
+          if (num(m[1]) !== personSeconds) fail(`says ${m[1]} person-seconds, but the room's total is ${personSeconds}`);
+        }
+        for (const m of s.matchAll(/longest[^.;:,]*?(\d[\d,]*) s\b/g)) {
+          if (num(m[1]) !== longestWaitS) fail(`says the longest wait is ${m[1]} s, but it is ${longestWaitS} s`);
+        }
+        // Counts, clause by clause: one "at once" is the peak; any other count of who waits is the waiters.
+        let masked = s;
+        for (const l of labels) masked = masked.split(l).join("#");
+        for (const clause of masked.split(/[,;:]|\band\b/)) {
+          if (/person-seconds|pass(?:es)? through|longest/.test(clause)) continue;
+          const counts = [...clause.matchAll(NUMBER)].map((m) => num(m[0]));
+          if (/at once|at a time|at the peak|up to/i.test(clause)) {
+            for (const n of counts) if (n !== peakQueue) fail(`says ${n} queue at once, but the room's peak is ${peakQueue}`);
+          } else if (new RegExp(`\\b${QUEUE_VERB}\\b`, "i").test(clause)) {
+            for (const n of counts) if (n !== waiters) fail(`says ${n} wait for ${label}, but ${waiters} do`);
+          }
+        }
+        // A sentence about the queue states only the room's figures, never a floor-wide one.
+        for (const m of bare.matchAll(NUMBER)) {
+          if (![peakQueue, waiters, longestWaitS, personSeconds, throughput].includes(num(m[0]))) {
+            fail(`states ${m[0]} in a sentence about the queue, which is none of ${label}'s figures`);
+          }
         }
       }
     }
@@ -176,9 +216,24 @@ describe("every figure and claim in the recorded narratives", () => {
   it("reports the whole bottleneck room's figures, not one node's", () => {
     // Floor 21's Main Corridor: every one of the 99 walks it, and its nodes together hold far more than any one does.
     const busiest = factsFor("busiest");
-    expect(busiest.bottleneck).toEqual({ label: "Main Corridor", waitS: 2668, peakQueue: 53, throughput: 99 });
-    // Floor 22's Dock Corridor: two of its nodes queue, one of them two deep.
-    expect(factsFor("staged").bottleneck).toEqual({ label: "Dock Corridor", waitS: 8, peakQueue: 2, throughput: 6 });
+    // 98 of them wait to get into or along it, 2,668 person-seconds in all: about 27 s each, the longest 83 s.
+    expect(busiest.bottleneck).toEqual({
+      label: "Main Corridor",
+      peakQueue: 53,
+      waiters: 98,
+      longestWaitS: 83,
+      personSeconds: 2668,
+      throughput: 99,
+    });
+    // Floor 22's Dock Corridor: 3 people wait to get into or along it (2 of them at its east doorway at once).
+    expect(factsFor("staged").bottleneck).toEqual({
+      label: "Dock Corridor",
+      peakQueue: 2,
+      waiters: 3,
+      longestWaitS: 4,
+      personSeconds: 8,
+      throughput: 6,
+    });
   });
 
   it("tells which rooms would have used the blocked stair", () => {
@@ -225,12 +280,87 @@ describe("every figure and claim in the recorded narratives", () => {
       deep.scenario = deep.scenario.replace("up to 2 at once", "never more than one person deep");
       expect(unsupportedClaims(staged, deep).join("\n")).toMatch(/spells out an amount/);
 
-      const twenty = withRec(await ok(busiest), 2, "Post a warden in the Main Corridor to keep its queue moving: up to 20 people wait in it at once.");
-      expect(unsupportedClaims(busiest, twenty).join("\n")).toMatch(/up to 20 queue, but the room's peak is 53/);
+      const twenty = withRec(await ok(busiest), 2, "Post a warden in the Main Corridor to keep its queue moving: up to 20 people at once wait to get into or along it.");
+      expect(unsupportedClaims(busiest, twenty).join("\n")).toMatch(/says 20 queue at once, but the room's peak is 53/);
 
-      const waited = { ...(await ok(busiest)) };
-      waited.scenario = waited.scenario.replace("2,668 s of waiting", "1,108 s of waiting");
-      expect(unsupportedClaims(busiest, waited).join("\n")).toMatch(/1,108/);
+      const waited = withRec(await ok(busiest), 2, "Post a warden in the Main Corridor: its queue adds up to 1,108 person-seconds.");
+      expect(unsupportedClaims(busiest, waited).join("\n")).toMatch(/1,108 person-seconds, but the room's total is 2668/);
+    });
+
+    // Each sentence a past round shipped, or a mutation a review tried, swapped into a recording that is otherwise true.
+    const STAGED_QUEUE = "3 people wait to get into or along the Dock Corridor, up to 2 at once, the longest for 4 s.";
+    const BUSIEST_QUEUE =
+      "The Main Corridor is the choke point: all 99 pass through it, and 98 of them wait to get into or along it, up to 53 at once, the longest for 83 s.";
+    const withScenario = (n: DrillNarrative, from: string, to: string): DrillNarrative => {
+      expect(n.scenario).toContain(from);
+      return { ...n, scenario: n.scenario.replace(from, to) };
+    };
+    const wrong: [string, () => Promise<[DrillFacts, DrillNarrative]>, RegExp[]][] = [
+      [
+        "round 3, floor 22's scenario",
+        async () => [staged, withScenario(await ok(staged), STAGED_QUEUE, "People queue in the Dock Corridor, up to 2 at once and 8 s of waiting in all.")],
+        [/puts the queue in Dock Corridor/, /sum of waits as seconds/],
+      ],
+      [
+        "round 3, floor 22's third recommendation",
+        async () => [staged, withRec(await ok(staged), 2, "Keep the Dock Corridor clear during the drill: all 6 people pass through it, and up to 2 queue in it at once.")],
+        [/puts the queue in Dock Corridor/],
+      ],
+      [
+        "round 3, floor 21's scenario",
+        async () => [
+          busiest,
+          withScenario(
+            await ok(busiest),
+            BUSIEST_QUEUE,
+            "The Main Corridor is the choke point: all 99 pass through it, with up to 53 people queued in it at once and 2,668 s of waiting in all.",
+          ),
+        ],
+        [/puts the queue in Main Corridor/, /sum of waits as seconds/],
+      ],
+      [
+        "round 3, floor 21's third recommendation",
+        async () => [busiest, withRec(await ok(busiest), 2, "Post a warden in the Main Corridor to keep its queue moving: up to 53 people wait in it at once.")],
+        [/puts the queue in Main Corridor/],
+      ],
+      [
+        "round 3's mutation: the headcount as the peak (R3-M2)",
+        async () => [staged, withRec(await ok(staged), 2, "Keep the Dock Corridor clear during the drill: all 6 people queue in it at once.")],
+        [/says 6 queue at once, but the room's peak is 2/, /puts the queue in Dock Corridor/],
+      ],
+      [
+        "the headcount as the peak, without saying where",
+        async () => [staged, withRec(await ok(staged), 2, "Keep the Dock Corridor clear during the drill: all 6 people wait to get into it at once.")],
+        [/says 6 queue at once, but the room's peak is 2/],
+      ],
+      [
+        "the headcount as the people who wait",
+        async () => [staged, withScenario(await ok(staged), STAGED_QUEUE, "6 people wait to get into or along the Dock Corridor, up to 2 at once, the longest for 4 s.")],
+        [/says 6 wait for Dock Corridor, but 3 do/],
+      ],
+      [
+        "the total stated as minutes, or as the longest wait",
+        async () => [
+          busiest,
+          withScenario(await ok(busiest), BUSIEST_QUEUE, "The Main Corridor is the choke point: the longest wait for it is 2,668 s, and 44 minutes of waiting in all."),
+        ],
+        [/the longest wait is 2,668 s, but it is 83 s/, /sum of waits as seconds/],
+      ],
+      [
+        "round 1, one node's queue as the room's",
+        async () => [busiest, withRec(await ok(busiest), 2, "Post a warden in the Main Corridor to keep its queue moving: up to 20 people wait in it at once.")],
+        [/says 20 queue at once/, /puts the queue in Main Corridor/],
+      ],
+      [
+        "round 1, a node's wait as the room's",
+        async () => [busiest, withScenario(await ok(busiest), BUSIEST_QUEUE, "In the Main Corridor, 1,108 s of waiting in all.")],
+        [/sum of waits as seconds/],
+      ],
+    ];
+    it.each(wrong)("%s", async (_name, make, expected) => {
+      const [facts, narrative] = await make();
+      const problems = unsupportedClaims(facts, narrative).join("\n");
+      for (const want of expected) expect(problems).toMatch(want);
     });
 
     it("a figure tied to the wrong room, a stray number, or a door from another room", async () => {
