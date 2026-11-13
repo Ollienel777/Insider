@@ -131,9 +131,9 @@ during the demo.
    the **Layer lens** on the Run and Plan boards
    ([`lensElements`](src/components/run/lens.ts),
    [`layer-lens.tsx`](src/components/run/layer-lens.tsx),
-   [`tests/smoke/lens.spec.ts`](tests/smoke/lens.spec.ts)): guards, cameras,
-   locks and zones take their layers from that provenance, entries are
-   Vexcel, and room tiles are Matterport, from the floor graph's `source`.
+   [`tests/smoke/lens.spec.ts`](tests/smoke/lens.spec.ts)): each guard,
+   camera, lock, zone and entry takes its layers from that provenance, and
+   the room tiles are Matterport, from the floor graph's `source`.
 2. **The Level Builder runs ahead.** It writes a manifest and a trace per
    building to [`data/levels/`](data/levels/), so the demo never waits on a
    model. The Dossier replays the trace.
