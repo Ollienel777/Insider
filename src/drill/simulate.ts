@@ -1,8 +1,9 @@
 // The drill simulation (SPEC §1, §2 beat 7, D21): the same building and
 // board as the heist, run as an evacuation drill. Occupants stand in the
 // floor's occupied rooms (headcount from CoStar's occupied area ÷ 250 sf),
-// the scenario blocks the stair most of them would use (on a tie, the one
-// whose loss costs the most time, and the report says it was a tie), and each walks to
+// the scenario blocks the stair more of them would use than any other (on a
+// tie, the one whose loss cuts off the most people, then costs the most time,
+// then the lower node id, and the report says it was a tie), and each walks to
 // the nearest open stair at 1.2 m/s over the board's node distances (the
 // fixture floors are drawn in metres). A node admits a fixed number of people
 // per tick, so a shared door or landing queues. The report gives the time to
@@ -37,8 +38,9 @@ export interface DrillOptions {
   /** Only rotates where in its room each occupant starts. Default 0. */
   seed?: number;
   /**
-   * The stair node to block. Default: the scenario's choice (the stair most
-   * occupants would use; a tie goes to the stair whose loss costs the most
+   * The stair node to block. Default: the scenario's choice (the stair more
+   * occupants would use than any other; a tie goes to the stair whose loss cuts
+   * off the most, then costs the most
    * time). `null` blocks none, as the baseline.
    */
   blockedStair?: string | null;
@@ -72,7 +74,7 @@ export interface DrillZone {
 export interface WardenPost {
   roomId: string;
   label: string;
-  /** The door most of the room's occupants leave through; null when the way out has no door. */
+  /** The door more of the room's occupants leave through than any other (the lower key on a tie); null when the way out has no door. */
   doorId: string | null;
   /** Where the warden stands: the room's side of that way out. */
   nodeId: string;
@@ -334,7 +336,12 @@ export function simulateDrill(building: Building, floor: FloorGraph, options: Dr
       rule = "No occupant can reach a stair, so none is blocked";
     } else if (leaders.length === 1) {
       blockedStair = leaders[0];
-      rule = `${label(blockedStair)} is the stair most occupants would use (${of}), so the scenario blocks it`;
+      // "Most" only for a true majority; a plurality is "more than any other stair".
+      const which =
+        most * 2 > placement.occupants.length
+          ? "the stair most occupants would use"
+          : "the stair more occupants would use than any other";
+      rule = `${label(blockedStair)} is ${which} (${of}), so the scenario blocks it`;
     } else {
       // A tie: block the stair whose loss strands the most people, then costs the most time, then the lower id.
       const cost = new Map(leaders.map((s) => [s, lossOf(g, open(new Set([s])))]));
@@ -343,9 +350,17 @@ export function simulateDrill(building: Building, floor: FloorGraph, options: Dr
           cost.get(b)!.stranded - cost.get(a)!.stranded || cost.get(b)!.timeS - cost.get(a)!.timeS || a.localeCompare(b),
       )[0];
       const chosen = blockedStair;
-      const said = (s: string) => {
+      // What losing a stair does, as a clause. "Clears the floor" only when nobody is cut off.
+      const outcome = (s: string) => {
         const c = cost.get(s)!;
-        return c.stranded === 0 ? `${c.timeS} s` : `${c.timeS} s, with ${c.stranded} unable to reach a stair`;
+        if (c.stranded === 0) return `the floor clears in ${c.timeS} s`;
+        if (c.walking === 0) return `nobody can reach a stair`;
+        return `${c.stranded} cannot reach a stair and the rest are in a stair in ${c.timeS} s`;
+      };
+      // The same, as a short comparison: "47 s", or "47 s with 1 cut off".
+      const brief = (s: string) => {
+        const c = cost.get(s)!;
+        return c.stranded === 0 ? `${c.timeS} s` : `${c.timeS} s with ${c.stranded} cut off`;
       };
       const same = (s: string) =>
         cost.get(s)!.timeS === cost.get(chosen)!.timeS && cost.get(s)!.stranded === cost.get(chosen)!.stranded;
@@ -356,13 +371,13 @@ export function simulateDrill(building: Building, floor: FloorGraph, options: Dr
         : "A tie goes to the stair whose loss costs the most time";
       if (others.every(same)) {
         rule =
-          `${each}, a tie. ${tieRule}, but losing any of them ` +
-          `clears the floor in ${said(chosen)}, so the scenario blocks ${label(chosen)}, the first by node id`;
+          `${each}, a tie. ${tieRule}, but losing any of them gives the same result (${outcome(chosen)}), ` +
+          `so the scenario blocks ${label(chosen)}, the first by node id`;
       } else {
-        const against = listOf(others.map((s) => `${said(s)} without ${label(s)}`));
+        const against = listOf(others.map((s) => `${brief(s)} without ${label(s)}`));
         rule =
           `${each}, a tie. ${tieRule}: without ${label(chosen)} ` +
-          `the floor clears in ${said(chosen)}, against ${against}, so the scenario blocks ${label(chosen)}`;
+          `${outcome(chosen)}, against ${against}, so the scenario blocks ${label(chosen)}`;
       }
     }
   }
@@ -480,8 +495,12 @@ function listOf(items: readonly string[]): string {
 function lossOf(
   g: Graph,
   routes: { o: { id: string }; route: { path: string[] } | null }[],
-): { stranded: number; timeS: number } {
+): { stranded: number; walking: number; timeS: number } {
   const walkers = routes.flatMap(({ o, route }) => (route ? [walkerOf(g, o.id, route.path)] : []));
   walk(g, walkers);
-  return { stranded: routes.length - walkers.length, timeS: walkers.reduce((m, w) => Math.max(m, w.clearedAt!), 0) };
+  return {
+    stranded: routes.length - walkers.length,
+    walking: walkers.length,
+    timeS: walkers.reduce((m, w) => Math.max(m, w.clearedAt!), 0),
+  };
 }

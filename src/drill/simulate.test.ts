@@ -336,3 +336,134 @@ describe("who cannot reach a stair", () => {
     expectAccounted(r);
   });
 });
+
+describe("the report's stated rules (R3-M1, R4-M1, R4-M2, R4-M4)", () => {
+  it('says "most occupants" only for a true majority, and "more than any other" for a plurality', () => {
+    // Four people, one per node: two beside the west stair, one by the north stair, one by the east stair.
+    const floor = floorOf({
+      rooms: [["s", "Suite 501", 40], ["w", "West Stair"], ["n", "North Stair"], ["e", "East Stair"]],
+      nodes: [
+        ["a", 0, 0, "s"], ["b", 2, 0, "s"], ["c", 20, 0, "s"], ["d", 40, 0, "s"],
+        ["ws", -5, 0, "w", true], ["ns", 20, 5, "n", true], ["es", 45, 0, "e", true],
+      ],
+      edges: [["ws", "a", "d-w"], ["a", "b"], ["b", "c"], ["c", "d"], ["c", "ns", "d-n"], ["d", "es", "d-e"]],
+    });
+    const open = simulateDrill(buildingWith(4), floor, { floor: 5, blockedStair: null });
+    expect(open.occupants.map((o) => o.stair).sort()).toEqual(["es", "ns", "ws", "ws"]);
+    const r = simulateDrill(buildingWith(4), floor, { floor: 5 });
+    expect(r.scenario.blockedStair?.nodeId).toBe("ws");
+    // 2 of 4 is half, not a majority.
+    expect(r.scenario.rule).toBe(
+      "West Stair is the stair more occupants would use than any other (2 of 4), so the scenario blocks it",
+    );
+    expect(r.scenario.rule).not.toMatch(/most occupants/);
+  });
+
+  it("breaks a tie on who is cut off first, before time", () => {
+    // The person at a can only reach the west stair; the one at b is beside the east stair, or a long walk round to the west one.
+    const floor = floorOf({
+      rooms: [["s", "Suite 501", 50], ["c", "Corridor"], ["w", "West Stair"], ["e", "East Stair"]],
+      nodes: [
+        ["a", 0, 0, "s"], ["b", 50, 0, "s"], ["c1", 25, 30, "c"],
+        ["ws", -2, 0, "w", true], ["es", 52, 0, "e", true],
+      ],
+      edges: [["a", "ws", "d-w"], ["b", "es", "d-e"], ["b", "c1", "d-s"], ["c1", "ws", "d-c"]],
+    });
+    const r = simulateDrill(buildingWith(2), floor, { floor: 5 });
+    const withoutEast = simulateDrill(buildingWith(2), floor, { floor: 5, blockedStair: "es" });
+    // Time alone would block the east stair: losing it costs far more.
+    expect(withoutEast.timeToClearS).toBeGreaterThan(r.timeToClearS);
+    expect(withoutEast.allClear).toBe(true);
+    // But losing the west stair cuts someone off, and that ranks first.
+    expect(r.scenario.blockedStair?.nodeId).toBe("ws");
+    expect(r.allClear).toBe(false);
+    expect(r.stranded).toHaveLength(1);
+    expect(r.scenario.rule).toBe(
+      "East Stair and West Stair would each be used by 1 of 2 occupants, a tie. A tie goes to the stair whose loss " +
+        "cuts off the most occupants, then costs the most time: without West Stair 1 cannot reach a stair and the rest " +
+        `are in a stair in ${r.timeToClearS} s, against ${withoutEast.timeToClearS} s without East Stair, so the scenario blocks West Stair`,
+    );
+  });
+
+  it('never says "clears the floor" when anyone is cut off, and names the lower id on a full tie', () => {
+    // Two dead-end suites, each with only its own stair, at the same distance.
+    const floor = floorOf({
+      rooms: [["a", "Suite 501"], ["b", "Suite 502"], ["w", "West Stair"], ["e", "East Stair"]],
+      nodes: [["a1", 0, 0, "a"], ["b1", 30, 0, "b"], ["ws", -6, 0, "w", true], ["es", 36, 0, "e", true]],
+      edges: [["a1", "ws", "d-w"], ["b1", "es", "d-e"]],
+    });
+    const r = simulateDrill(buildingWith(2), floor, { floor: 5 });
+    expect(r.scenario.blockedStair?.nodeId).toBe("es");
+    expect(r.allClear).toBe(false);
+    expect(r.scenario.rule).toBe(
+      "East Stair and West Stair would each be used by 1 of 2 occupants, a tie. A tie goes to the stair whose loss " +
+        "cuts off the most occupants, then costs the most time, but losing any of them gives the same result " +
+        "(1 cannot reach a stair and the rest are in a stair in 5 s), so the scenario blocks East Stair, the first by node id",
+    );
+    expect(r.scenario.rule).not.toMatch(/clears/);
+  });
+
+  it("says the floor clears, and names the lower id, when losing either stair costs the same and cuts nobody off", () => {
+    // Two suites between two stairs, mirror images of each other.
+    const floor = floorOf({
+      rooms: [["a", "Suite 501"], ["b", "Suite 502"], ["w", "West Stair"], ["e", "East Stair"]],
+      nodes: [["a1", 0, 0, "a"], ["b1", 12, 0, "b"], ["ws", -6, 0, "w", true], ["es", 18, 0, "e", true]],
+      edges: [["a1", "ws", "d-w"], ["a1", "b1", "d-ab"], ["b1", "es", "d-e"]],
+    });
+    const r = simulateDrill(buildingWith(2), floor, { floor: 5 });
+    expect(r.scenario.blockedStair?.nodeId).toBe("es");
+    expect(r.allClear).toBe(true);
+    expect(r.scenario.rule).toBe(
+      "East Stair and West Stair would each be used by 1 of 2 occupants, a tie. A tie goes to the stair whose loss " +
+        `costs the most time, but losing any of them gives the same result (the floor clears in ${r.timeToClearS} s), ` +
+        "so the scenario blocks East Stair, the first by node id",
+    );
+  });
+
+  it("lets the walker nearest the stair through a full node first, whatever the ids", () => {
+    // Both reach the stair in the first tick; one is 0.6 m nearer.
+    const floor = floorOf({
+      rooms: [["s", "Suite 501"], ["st", "Stair A"]],
+      nodes: [["p", 0, 0, "s"], ["q", 0.6, 0, "s"], ["x", 1.2, 0, "st", true]],
+      edges: [["p", "q"], ["q", "x", "d-a"]],
+    });
+    let fartherHadLowerId = false;
+    for (let seed = 0; seed < 8; seed++) {
+      const r = simulateDrill(buildingWith(2), floor, { floor: 5, seed });
+      const near = r.occupants.find((o) => o.startNode === "q")!;
+      const far = r.occupants.find((o) => o.startNode === "p")!;
+      expect(near.clearedAtS, `seed ${seed}`).toBe(1);
+      expect(far.clearedAtS, `seed ${seed}`).toBe(2);
+      expect(far.waitedS, `seed ${seed}`).toBe(1);
+      if (far.id < near.id) fartherHadLowerId = true;
+    }
+    // Ordering by id alone would fail on these seeds.
+    expect(fartherHadLowerId).toBe(true);
+  });
+
+  it("names the bottleneck by queued time, then by people through it, then by the lower id", () => {
+    // Two at Suite 501's node queue for the east stair; two at Suite 502's queue for the west stair,
+    // and a third, from Suite 503, passes through the west stair later without waiting.
+    const rooms: [string, string, number][] = [
+      ["a", "Suite 501", 10], ["b", "Suite 502", 10], ["c", "Suite 503", 5], ["w", "West Stair", 10], ["e", "East Stair", 10],
+    ];
+    const nodes: [string, number, number, string, boolean?][] = [
+      ["a1", 0, 0, "a"], ["es", 1.2, 0, "e", true],
+      ["b1", 50, 0, "b"], ["ws", 51.2, 0, "w", true], ["c1", 50, 20, "c"],
+    ];
+    const both = floorOf({ rooms, nodes, edges: [["a1", "es", "d-e"], ["b1", "ws", "d-w"], ["c1", "b1", "d-c"]] });
+    const r = simulateDrill(buildingWith(5), both, { floor: 5, blockedStair: null });
+    expect(r.occupants.filter((o) => o.roomId === "c")).toHaveLength(1);
+    expect(r.occupants.find((o) => o.roomId === "c")!.waitedS).toBe(0);
+    // Both stairs held one person back one second; the west one took three people.
+    expect(r.bottleneck).toMatchObject({ nodeId: "ws", waitS: 1, throughput: 3 });
+
+    const even = floorOf({
+      rooms: rooms.filter(([id]) => id !== "c"),
+      nodes: nodes.filter(([id]) => id !== "c1"),
+      edges: [["a1", "es", "d-e"], ["b1", "ws", "d-w"]],
+    });
+    const tie = simulateDrill(buildingWith(4), even, { floor: 5, blockedStair: null });
+    expect(tie.bottleneck).toMatchObject({ nodeId: "es", waitS: 1, throughput: 2 });
+  });
+});
