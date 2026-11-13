@@ -33,7 +33,8 @@ You brief your crew in plain English ("Go in through the dock, wait for the
 covers the dock corridor. Walk into its cone anyway and the alarm jumps to
 Alert, the guards converge, and the Security Chief re-plans in the side panel,
 saying why. Click a guard and the Why card shows the field behind it: "Class A
-→ 4 guards; the 4th guard comes from Class A".
+→ 4 guards; the 4th guard comes from Class A". Press `L` for the **Layer
+lens**, which tints every piece and room by the data layer that produced it.
 
 Then the same engine runs on the same floor as an **evacuation drill**:
 occupants placed from CoStar's occupied area, one stair blocked as the
@@ -59,8 +60,8 @@ claim about a real building.
 |---|---|
 | ![The dossier: the Data to Level table and the Level Builder's recorded trace](docs/screenshots/dossier.png) | ![Scout: the fixture massing of Halvorsen Tower with five tagged entries](docs/screenshots/scout.png) |
 | **Dossier.** The Level Builder's run replays as a checklist of todos, subagent tasks and tool calls, and the Data → Level table fills in. | **Scout.** The aerial's tagged ways in. In fake mode, a massing drawn from the footprint and height. |
-| ![Drill Mode: West Stair blocked, 54 s to clear, warden posts and the narrator's recommendations](docs/screenshots/drill.png) | |
-| **Drill.** Same floor, Stair B blocked: time to clear, the queue, warden posts. | |
+| ![Drill Mode: West Stair blocked, 54 s to clear, warden posts and the narrator's recommendations](docs/screenshots/drill.png) | ![The Layer lens on the Run board: guards, cameras, locks and zones tinted CoStar, entries Vexcel, rooms Matterport, with a legend counting each](docs/screenshots/33-run-lens-on-1440.png) |
+| **Drill.** Same floor, Stair B blocked: time to clear, the queue, warden posts. | **Layer lens.** Every element tinted and lettered C, V or M by its source, with a legend counting each layer. |
 
 ## How it works
 
@@ -126,7 +127,13 @@ during the demo.
    zones, aerial tags to entries), and every output carries a provenance entry
    naming its layer, field, value and rule. The agent calls it as a tool
    instead of inventing difficulty. Every Why card reads those entries
-   ([`src/components/run/why.ts`](src/components/run/why.ts)).
+   ([`src/components/run/why.ts`](src/components/run/why.ts)), and so does
+   the **Layer lens** on the Run and Plan boards
+   ([`lensElements`](src/components/run/lens.ts),
+   [`layer-lens.tsx`](src/components/run/layer-lens.tsx),
+   [`tests/smoke/lens.spec.ts`](tests/smoke/lens.spec.ts)): guards, cameras,
+   locks and zones take their layers from that provenance, entries are
+   Vexcel, and room tiles are Matterport, from the floor graph's `source`.
 2. **The Level Builder runs ahead.** It writes a manifest and a trace per
    building to [`data/levels/`](data/levels/), so the demo never waits on a
    model. The Dossier replays the trace.
