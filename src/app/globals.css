@@ -53,6 +53,14 @@
   --layer-vexcel: #c08cff;
   --layer-matterport: #4fd1c5;
 
+  /* paper: the printed drill plan only (issue #34). Ink on white, so it
+     prints on any office printer; every ink passes AA on paper. */
+  --paper: #ffffff;
+  --ink-1: var(--n-950); /* primary */
+  --ink-2: var(--n-600); /* secondary */
+  --ink-3: var(--n-500); /* labels, plan marks */
+  --rule: var(--n-200); /* table rules, room walls */
+
   /* radius */
   --r-sm: 6px; /* chips, inputs, buttons */
   --r-md: 10px; /* panels, cards */
@@ -113,6 +121,12 @@
   --color-layer-costar: var(--layer-costar);
   --color-layer-vexcel: var(--layer-vexcel);
   --color-layer-matterport: var(--layer-matterport);
+
+  --color-paper: var(--paper);
+  --color-ink-1: var(--ink-1);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-rule: var(--rule);
 
   --radius-*: initial;
   --radius-sm: var(--r-sm);
@@ -210,6 +224,40 @@ body {
   }
   to {
     stroke-dashoffset: 0;
+  }
+}
+
+/* The printed drill plan (issue #34): one US Letter page. On screen the
+   sheet is a page-sized preview; in print it is the page, and everything
+   marked print:hidden (the top bar, the step rail, the toolbar) is gone. */
+@page {
+  size: letter;
+  margin: 0.4in 0.5in;
+}
+
+.print-sheet {
+  width: min(8.5in, 100%);
+  min-height: 11in;
+  padding: clamp(16px, 5vw, 0.5in);
+  background: var(--paper);
+  color: var(--ink-1);
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+@media print {
+  html {
+    color-scheme: light;
+  }
+  body {
+    background: var(--paper);
+    color: var(--ink-1);
+  }
+  .print-sheet {
+    width: auto;
+    min-height: 0;
+    padding: 0;
+    box-shadow: none;
   }
 }
 

@@ -53,16 +53,16 @@ test("the narrative streams in after the playback, with the recorded chip", asyn
   await expect(narrative.locator("li")).toHaveCount(3);
 });
 
-test("the disclaimer shows, and the primary action waits for the printable plan", async ({ page }) => {
+test("the disclaimer shows, and the primary action opens the printable plan", async ({ page }) => {
   await open(page);
   await expect(page.getByTestId("drill-disclaimer")).toBeVisible();
   await expect(page.getByTestId("drill-disclaimer")).toHaveText(
     "A planning aid, not a life-safety calculation. Headcount is estimated from CoStar's occupied area.",
   );
-  const print = page.getByTestId("print-drill-plan");
+  // The plan itself is tested in drill-print.spec.ts.
+  const print = page.getByRole("link", { name: "Print drill plan" });
   await expect(print).toBeVisible();
-  await expect(print).toBeDisabled();
-  await expect(print).toHaveAccessibleDescription(/isn't built yet/);
+  await expect(print).toHaveAttribute("href", "/b/F1/drill/print");
 });
 
 test("Skip to the result jumps to the time to clear, and Replay plays it again", async ({ page }) => {

@@ -226,6 +226,11 @@ board fills at least 65% of the 1440 width and pieces are at least 28px.
   `--n-200` dots that flow to stairs, the blocked stair struck through in
   `--danger`; the panel holds the time to clear in `3xl`, the bottleneck,
   per-zone clear times as a table, warden posts, and the disclaimer.
+- **Drill plan (print).** The one surface that is not dark: a US Letter sheet
+  in ink on white (the paper tokens in `globals.css`: paper, ink-1 to ink-3,
+  rule), so it prints on any office printer. A top-down plan, as fire safety
+  plans are drawn, not the isometric board; `--danger` marks only the blocked
+  stair, never text. On screen it sits on `--surface-0` as a page preview.
 
 ## States
 

@@ -40,12 +40,17 @@ export async function AppShell({ children, building }: AppShellProps) {
   const epoch = syncDemoEpoch();
   const status = serverStatus(await forcedServices());
   return (
-    <div className="flex min-h-dvh flex-col lg:h-dvh">
+    <div className="flex min-h-dvh flex-col lg:h-dvh print:block print:h-auto print:min-h-0">
       {epoch ? <script dangerouslySetInnerHTML={{ __html: demoEpochScript(epoch) }} /> : null}
-      <TopBar status={status} building={building} />
-      {building ? <StepRail buildingId={building.id} /> : null}
-      <main className="flex min-h-0 flex-1 flex-col">{children}</main>
-      <DemoSafety status={status} />
+      {/* On paper only the page's own content prints (the drill plan, issue #34). */}
+      <div className="contents print:hidden">
+        <TopBar status={status} building={building} />
+        {building ? <StepRail buildingId={building.id} /> : null}
+      </div>
+      <main className="flex min-h-0 flex-1 flex-col print:block">{children}</main>
+      <div className="contents print:hidden">
+        <DemoSafety status={status} />
+      </div>
     </div>
   );
 }

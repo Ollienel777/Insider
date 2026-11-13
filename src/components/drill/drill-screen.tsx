@@ -3,45 +3,25 @@
 import Link from "next/link";
 import { FastForward, Printer, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { getMatterport } from "@/adapters/matterport";
 import { BuildingScreen } from "@/components/shell/building-screen";
 import { LayerDot } from "@/components/shell/layer-dot";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 import type { Building, FloorGraph } from "@/domain";
-import { DRILL_FLOOR, drillFacts, simulateDrill, type DrillFloorChoice, type DrillReport } from "@/drill";
+import { drillFacts, type DrillReport } from "@/drill";
 import { DrillBoard } from "./drill-board";
 import { DrillPanel, type Phase } from "./drill-panel";
 import { askNarrator, DrillNarrativePanel, type NarrativeLoad } from "./narrative";
 import { planNumberedAs, playbackMs, speedFor } from "./playback";
+import { useDrill } from "./use-drill";
 import { useReducedMotion } from "./use-reduced-motion";
+
+export { runDrill } from "./use-drill";
 
 /** The drill's disclaimer (DESIGN.md, Data and copy voice), word for word. */
 export const DRILL_DISCLAIMER =
   "A planning aid, not a life-safety calculation. Headcount is estimated from CoStar's occupied area.";
-
-type Load =
-  | { status: "loading" }
-  | { status: "ready"; floor: FloorGraph; live: boolean }
-  | { status: "no-floor" }
-  | { status: "error"; message: string };
-
-type Drill =
-  | { ok: true; report: DrillReport; baseline: DrillReport }
-  | { ok: false; message: string };
-
-/** The drill and its every-stair-open baseline, or why the inputs cannot describe one. */
-export function runDrill(building: Building, floor: FloorGraph, choice: DrillFloorChoice = DRILL_FLOOR): Drill {
-  try {
-    return {
-      ok: true,
-      report: simulateDrill(building, floor, { floor: choice }),
-      baseline: simulateDrill(building, floor, { floor: choice, blockedStair: null }),
-    };
-  } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : String(error) };
-  }
-}
 
 /**
  * The Drill screen (SPEC §2 beat 7, DESIGN.md Drill): the same building and
@@ -51,33 +31,7 @@ export function runDrill(building: Building, floor: FloorGraph, choice: DrillFlo
  * room names go to the narrator, and not at all for a live scan.
  */
 export function DrillScreen({ building, heistMode }: { building: Building; heistMode?: string }) {
-  const [loaded, setLoad] = useState<Load>({ status: "loading" });
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    let live = true;
-    const matterport = getMatterport(heistMode);
-    const fail = (error: unknown) => {
-      if (live) setLoad({ status: "error", message: error instanceof Error ? error.message : String(error) });
-    };
-    matterport.adapter
-      .loadFloor(building)
-      .then((floor) => {
-        if (!live) return;
-        setLoad(floor ? { status: "ready", floor, live: floor.source === "matterport" } : { status: "no-floor" });
-      }, fail)
-      .catch(fail);
-    return () => {
-      live = false;
-    };
-  }, [building, heistMode, attempt]);
-
-  const floor = loaded.status === "ready" ? loaded.floor : null;
-  const drill = useMemo(() => (floor ? runDrill(building, floor) : null), [building, floor]);
-  const retry = () => {
-    setLoad({ status: "loading" });
-    setAttempt((a) => a + 1);
-  };
+  const { load: loaded, drill, attempt, retry } = useDrill(building, heistMode);
 
   if (loaded.status === "ready" && drill?.ok) {
     return <DrillReady key={attempt} report={drill.report} baseline={drill.baseline} floor={loaded.floor} liveScan={loaded.live} />;
@@ -249,19 +203,31 @@ function DrillReady({
           }
         />
       }
-      action={<PrintAction />}
+      action={<PrintAction href={`/b/${encodeURIComponent(report.buildingId)}/drill/print`} />}
     />
   );
 }
 
-/** "Print drill plan": the screen's primary action, disabled until the printable plan exists. */
-function PrintAction() {
+/**
+ * "Print drill plan": the screen's primary action. Once the drill has run it opens the printable plan
+ * (`/b/[id]/drill/print`), which runs the same drill on the same floor; before that, or when the drill
+ * could not run, there is nothing to print, so it is disabled and says why.
+ */
+function PrintAction({ href }: { href?: string }) {
+  if (href) {
+    return (
+      <Link href={href} data-testid="print-drill-plan" className={cn(buttonVariants({ variant: "primary" }), "w-full")}>
+        <Printer aria-hidden />
+        Print drill plan
+      </Link>
+    );
+  }
   return (
     <span className="group relative block">
       <Button
         variant="primary"
         disabled
-        aria-describedby="print-soon"
+        aria-describedby="print-waits"
         data-testid="print-drill-plan"
         className="w-full"
       >
@@ -269,11 +235,11 @@ function PrintAction() {
         Print drill plan
       </Button>
       <span
-        id="print-soon"
+        id="print-waits"
         role="tooltip"
         className="pointer-events-none absolute inset-x-0 bottom-full mb-2 rounded-sm border border-border bg-surface-3 px-3 py-2 text-sm text-text-1 opacity-0 shadow-e-2 transition-opacity duration-fast group-hover:opacity-100"
       >
-        The printable drill plan isn&apos;t built yet.
+        The plan prints once the drill has run.
       </span>
     </span>
   );
