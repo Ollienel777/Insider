@@ -1,11 +1,13 @@
 #!/usr/bin/env node
-// The gate (SPEC §6): `npm run gate`. CI runs exactly this.
+// The gate (SPEC §6): `npm run gate`. The CI workflow (#46) is to run exactly this.
 //
 // Node built-ins only, so it runs before `npm ci`. Steps run in order and the
-// gate stops at the first failure, naming the step and its exit code.
+// gate stops at the first failure, naming the step and its exit code. Any
+// error thrown inside a step, expected or not, fails that step by name.
 //
 //   node scripts/gate.mjs          every step
-//   node scripts/gate.mjs locate   step 0 only (its checks; nothing installed)
+//   node scripts/gate.mjs locate   step 0 only (installs nothing; its dependency
+//                                  check needs `npm ci` to have run)
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -53,7 +55,7 @@ export function locateTop(packageDir, cwd = process.cwd()) {
   }
   const git = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd: pkg, encoding: "utf8" });
   if (git.status !== 0) {
-    throw new GateError(`${pkg} is not inside a git checkout: ${git.stderr.trim()}`);
+    throw new GateError(`${pkg} is not inside a git checkout: ${git.error?.message ?? git.stderr?.trim()}`);
   }
   const top = real(git.stdout.trim());
   if (pkg !== top) {
@@ -145,7 +147,7 @@ function run(command, args, { top, env }) {
 }
 
 export function steps(top, env) {
-  const ci = Boolean(process.env.CI);
+  const ci = Boolean(process.env.CI) && !["false", "0"].includes(process.env.CI);
   const sh = (command, ...args) => () => run(command, args, { top, env });
   return [
     { id: "0", name: "locate", run: () => checkAlias(top) },
@@ -167,7 +169,7 @@ export function steps(top, env) {
       run: () => {
         run("npm", ["run", "build"], {
           top,
-          env: { ...env, NODE_OPTIONS: "--max-old-space-size=1536" },
+          env: { ...env, NODE_OPTIONS: [env.NODE_OPTIONS, "--max-old-space-size=1536"].filter(Boolean).join(" ") },
         });
         checkNextRoot(top);
       },
@@ -209,9 +211,13 @@ export function main(argv = process.argv.slice(2)) {
 }
 
 function fail(id, name, error, results) {
-  if (!(error instanceof GateError)) throw error;
+  // A GateError is an expected failure and its message says it all; anything
+  // else is unexpected, so its stack is printed too, but it still fails the
+  // step by name.
+  const message = error instanceof Error ? error.message : String(error);
+  if (!(error instanceof GateError)) console.error(error instanceof Error ? error.stack : error);
   const done = results.map((r) => `  ${r}\n`).join("");
-  console.error(`\ngate: summary\n${done}  step ${id} ${name}: FAILED: ${error.message}\ngate: failed at step ${id} (${name})`);
+  console.error(`\ngate: summary\n${done}  step ${id} ${name}: FAILED: ${message}\ngate: failed at step ${id} (${name})`);
   return 1;
 }
 

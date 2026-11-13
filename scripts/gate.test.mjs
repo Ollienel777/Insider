@@ -122,6 +122,33 @@ describe("gate step 0 (locate)", () => {
     expect(output).toContain("gate: failed at step 0 (locate)");
   });
 
+  it("fails when the @/ alias resolves inside top but outside src/", () => {
+    const root = tempDir();
+    const top = path.join(root, "app");
+    copyPackage(top);
+    gitInit(top, root);
+    mkdirSync(path.join(top, "other", "lib"), { recursive: true });
+    cpSync(path.join(repo, "src/lib/locate.ts"), path.join(top, "other", "lib", "locate.ts"));
+    setAlias(top, "./other/*");
+    const { status, output } = locate(top, root);
+    expect(status).toBe(1);
+    expect(output).toMatch(/resolves to .*other\/lib\/locate\.ts, outside/);
+  });
+
+  it("names the step when a step throws an unexpected error", () => {
+    const root = tempDir();
+    const top = path.join(root, "app");
+    copyPackage(top);
+    gitInit(top, root);
+    // tsc and Next.js accept a JSONC tsconfig; the alias reader does not.
+    const file = path.join(top, "tsconfig.json");
+    writeFileSync(file, `// a comment\n${readFileSync(file, "utf8")}`);
+    const { status, output } = locate(top, root);
+    expect(status).toBe(1);
+    expect(output).toContain("step 0 locate: FAILED: ");
+    expect(output).toContain("gate: failed at step 0 (locate)");
+  });
+
   it("fails when the @/ alias goes through an installed copy inside top", () => {
     const root = tempDir();
     const top = path.join(root, "app");
