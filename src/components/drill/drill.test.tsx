@@ -8,7 +8,7 @@ import { FIXTURE_FLOORS } from "@/adapters/matterport/fake";
 import type { Building, FloorGraph } from "@/domain";
 import { drillFacts, simulateDrill, SF_PER_PERSON, type DrillFloorChoice } from "@/drill";
 import { DrillBoard } from "./drill-board";
-import { DrillPanel, strandedLines } from "./drill-panel";
+import { bottleneckLine, DrillPanel, strandedLines } from "./drill-panel";
 import { DRILL_DISCLAIMER, DrillScreen, runDrill } from "./drill-screen";
 import { askNarrator, DrillNarrativePanel, keepsWhole, narrativeRequest, type NarrativeAnswer } from "./narrative";
 import { clearedBy, PLAYBACK_BUDGET_S, planNumberedAs, playbackMs, positionAt, seconds, speedFor } from "./playback";
@@ -150,17 +150,51 @@ describe("the drill panel", () => {
     }
     expect(text(panel(busiest))).toContain("East Stair (Stair A) is the stair most occupants would use (57 of 99)");
     // The bottleneck's figures are the whole room's, over all of its nodes. The queue is people waiting to get into
-    // or along the room, never "in" it, and the sum of everyone's waits is person-seconds, never seconds.
+    // or along the room, never "in" it, and the sum of everyone's waits is person-seconds, never seconds. The most one
+    // person waited is their waits added together over every stop (R5-C1), so it is never "the longest wait".
     expect(text(panel(busiest))).toContain(
-      "98 people waited to get into or along it, up to 53 at once. The longest wait was 83 s (2,668 person-seconds in all). 99 of 99 pass through it.",
+      "98 people waited to get into or along it, up to 53 at once, 2,461 person-seconds in all. " +
+        "The most any one person waited, every stop added together, was 80 s. 99 of 99 pass through it.",
     );
     expect(text(panel(staged))).toContain(
-      "3 people waited to get into or along it, up to 2 at once. The longest wait was 4 s (8 person-seconds in all). 6 of 6 pass through it.",
+      "3 people waited to get into or along it, up to 2 at once, 3 person-seconds in all. " +
+        "The most any one person waited, every stop added together, was 2 s. 6 of 6 pass through it.",
     );
     for (const run of [staged, busiest]) {
       const t = text(panel(run));
       expect(t).not.toMatch(/\b(?:queued?|wait(?:ed|ing)?)\b[^.]*\bin (?:it|the room)\b/);
       expect(t).not.toMatch(/[\d,]+ s of waiting/);
+      expect(t).not.toMatch(/longest/i);
+    }
+    // Waits are to the whole second, so a wait under half a second reads "under 1", never "0".
+    const brief = { ...staged.report.bottleneck!, waiters: 1, peakQueue: 1, personSeconds: 0, mostWaitedS: 0 };
+    expect(bottleneckLine(brief, 6)).toBe(
+      "1 person waited to get into or along it, up to 1 at once, under 1 person-second in all. " +
+        "The most any one person waited, every stop added together, was under 1 s. 6 of 6 pass through it.",
+    );
+  });
+
+  it("posts a warden at every door a room leaves by, with who leaves by it (R5-M2)", () => {
+    // Floor 21: Suites 2202–2205 leaves by two doors, 21 by each; Open Office 2210 by two, 21 and 5.
+    const rows = (run: typeof staged) =>
+      [...panel(run).matchAll(/<li[^>]*data-testid="warden-post"[^>]*>(.*?)<\/li>/g)].map((m) => text(m[1]).replace(/\s+/g, " ").trim());
+    expect(rows(busiest)).toEqual([
+      "W1 Open Office 2210 door d-2210-south 21 of 26 people",
+      "W2 Open Office 2210 door d-2210-north 5 of 26 people",
+      "W3 Suites 2202–2205 door d-2202 21 of 42 people",
+      "W4 Suites 2202–2205 door d-2205 21 of 42 people",
+      "W5 Suites 2206–2209 door d-2206 31 people",
+    ]);
+    expect(text(panel(busiest))).toContain("Each count is the people who leave by that door.");
+    // Floor 22: each room leaves by one door, so each row is the whole room and needs no note.
+    expect(rows(staged)).toEqual(["W1 Server Closet door d-server-closet 3 people", "W2 Records Room door d-records-room 3 people"]);
+    expect(text(panel(staged))).not.toContain("Each count is");
+    // Every post's people, room by room, add up to the room's occupants: nobody's way out goes unwatched.
+    for (const run of [staged, busiest]) {
+      for (const zone of run.report.zones) {
+        const posts = run.report.wardenPosts.filter((p) => p.roomId === zone.roomId);
+        expect(posts.reduce((n, p) => n + p.people, 0), zone.label).toBe(zone.occupants);
+      }
     }
   });
 
@@ -247,6 +281,12 @@ describe("the narrator request and panel", () => {
     expect(started).toContain('data-testid="narrative-text"');
     // Every word keeps its place before it streams in, so nothing shifts.
     expect(text(started)).toContain("Floor 22 holds 6 people.");
+    // A live answer carries no Recorded chip (R5-N2).
+    const live = renderToStaticMarkup(
+      <DrillNarrativePanel load={{ status: "ready", answer: { ...answer, recorded: false, reason: undefined } }} start onRetry={() => {}} />,
+    );
+    expect(live).toContain('data-testid="narrative-text"');
+    expect(live).not.toContain("recorded-chip");
   });
 
   it("keeps door ids and hyphenated numbers whole, with or without a digit", () => {

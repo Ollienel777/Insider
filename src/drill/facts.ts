@@ -30,14 +30,15 @@ export const DrillFacts = z
     stranded: Count,
     /**
      * The room people spent the most time queued to get into or along; every figure is the whole room's
-     * (see `Bottleneck`). `personSeconds` is a sum over people, not a span of time on the clock.
+     * (see `Bottleneck`). `personSeconds` is a sum over people, not a span of time on the clock, and
+     * `mostWaitedS` is one person's waits added together, not one unbroken wait.
      */
     bottleneck: z
       .object({
         label: Label,
         peakQueue: Count,
         waiters: Count,
-        longestWaitS: Count,
+        mostWaitedS: Count,
         personSeconds: Count,
         throughput: Count,
       })
@@ -56,7 +57,8 @@ export const DrillFacts = z
           .strict(),
       )
       .max(100),
-    wardenPosts: z.array(z.object({ label: Label, doorId: z.string().max(80).nullable() }).strict()).max(100),
+    /** One per way out of an occupied room that anyone takes; "people" is how many of the room leave by it. */
+    wardenPosts: z.array(z.object({ label: Label, doorId: z.string().max(80).nullable(), people: Count }).strict()).max(100),
   })
   .strict();
 export type DrillFacts = z.infer<typeof DrillFacts>;
@@ -85,7 +87,7 @@ export function drillFacts(report: DrillReport, baseline: DrillReport, floor: Fl
           label: report.bottleneck.label,
           peakQueue: report.bottleneck.peakQueue,
           waiters: report.bottleneck.waiters,
-          longestWaitS: report.bottleneck.longestWaitS,
+          mostWaitedS: report.bottleneck.mostWaitedS,
           personSeconds: report.bottleneck.personSeconds,
           throughput: report.bottleneck.throughput,
         }
@@ -96,6 +98,6 @@ export function drillFacts(report: DrillReport, baseline: DrillReport, floor: Fl
       clearedAtS: z.clearedAtS,
       rerouted: rerouted(z.roomId),
     })),
-    wardenPosts: report.wardenPosts.map((p) => ({ label: p.label, doorId: p.doorId })),
+    wardenPosts: report.wardenPosts.map((p) => ({ label: p.label, doorId: p.doorId, people: p.people })),
   };
 }

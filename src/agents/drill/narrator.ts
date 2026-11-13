@@ -52,10 +52,17 @@ The bottleneck is the room people queue to get into or along: a person
 waits at the doorway into it, or inside it for the way ahead, so never say
 they queue or wait "in" it. Its figures are the whole room's. "peakQueue" is
 the most people waiting to get into or along it at once; "waiters" is how many
-people waited for it at all; "longestWaitS" is the longest any one of them
-waited, in seconds; "throughput" is how many pass through it. "personSeconds"
-is everyone's waits added up, not a time on the clock: if you state it, call
-it person-seconds, never seconds.`;
+people waited for it at all; "mostWaitedS" is the most seconds any one of
+them waited, all of their waits added together, since a person in a stop-start
+queue waits, moves on and waits again: never call it one wait or the longest
+wait, say it is in all; "throughput" is how many pass through it.
+"personSeconds" is everyone's waits added up, not a time on the clock: if you
+state it, call it person-seconds, never seconds.
+
+A warden post is one way out of a room and its door; a room with two ways out
+in use has two posts. Its "people" is how many of the room leave by that door,
+not the room's headcount: a warden there reaches only them, so to reach a
+whole room, name every one of its posts' doors.`;
 }
 
 export function narratorMessages(facts: DrillFacts) {

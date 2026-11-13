@@ -217,10 +217,46 @@ describe("the walk", () => {
     expect(r.occupants.map((o) => o.clearedAtS)).toEqual([1, 2, 3, 4]);
     expect(r.occupants.map((o) => o.waitedS)).toEqual([0, 1, 2, 3]);
     expect(r.bottleneck).toMatchObject({ nodeId: "x", label: "Stair A", personSeconds: 6, peakQueue: 3, throughput: 4 });
-    // Three of the four wait, for 1, 2 and 3 s: the total is person-seconds, the longest is a time on the clock.
-    expect(r.bottleneck).toMatchObject({ waiters: 3, longestWaitS: 3 });
+    // Three of the four wait, for 1, 2 and 3 s: the total is person-seconds; the most one person waited is 3 s.
+    expect(r.bottleneck).toMatchObject({ waiters: 3, mostWaitedS: 3 });
     expect(r.scenario.blockedStair).toBeNull();
     expect(r.scenario.rule).toBe("The floor has one stair, so none is blocked");
+  });
+
+  it("gives the most one person waited for a room as their waits added together, not one unbroken wait (R5-C1)", () => {
+    // Suite 501's people walk the corridor (c1, then c2) to a far stair; Suite 502's join it at c2. Suite 501's
+    // third person is held at c1 behind the others, walks on, and is held again at c2 as Suite 502's people go in.
+    const floor = floorOf({
+      rooms: [["s", "Suite 501"], ["t", "Suite 502"], ["c", "Corridor"], ["st", "Stair A"]],
+      nodes: [["a", 0, 0, "s"], ["c1", 1.8, 0, "c"], ["c2", 6, 0, "c"], ["b", 6, 3, "t"], ["x", 30, 0, "st", true]],
+      edges: [["a", "c1", "d-a"], ["c1", "c2"], ["b", "c2", "d-b"], ["c2", "x", "d-x"]],
+    });
+    const r = simulateDrill(buildingWith(6), floor, { floor: 5 });
+    expect(r.bottleneck).toMatchObject({ roomId: "c", mostWaitedS: 2 });
+    // Metres walked in each tick. Held for 0.5 s, then a whole second, at c1: one stretch of 1.5 s. Then three
+    // full steps, and held 0.5 s at c2. The corridor's 2 s is those two waits added together, which is what the
+    // panel and the recordings say it is; the longest single stretch was 1.5 s.
+    const walked = (o: (typeof r.occupants)[number]) =>
+      o.track.slice(1, 8).map((p, i) => Math.round(Math.hypot(p.x - o.track[i].x, p.y - o.track[i].y) * 100) / 100);
+    const most = r.occupants.filter((o) => o.roomId === "s" && walked(o).join() === [1.2, 0.6, 0, 1.2, 1.2, 1.2, 0.6].join());
+    expect(most).toHaveLength(1);
+  });
+
+  it("posts a warden at every door a room leaves by, with how many leave by each (R5-M2)", () => {
+    // A suite with a door at each end and a stair beyond each, every stair open: both doors carry people.
+    const floor = floorOf({
+      rooms: [["w", "West Stair"], ["s", "Suite 501"], ["e", "East Stair"]],
+      nodes: [["ws", 0, 0, "w", true], ["s1", 5, 0, "s"], ["s2", 15, 0, "s"], ["es", 20, 0, "e", true]],
+      edges: [["ws", "s1", "d-w"], ["s1", "s2"], ["s2", "es", "d-e"]],
+    });
+    const r = simulateDrill(buildingWith(4), floor, { floor: 5, blockedStair: null });
+    const west = r.occupants.filter((o) => o.stair === "ws").length;
+    expect(west).toBeGreaterThan(0);
+    expect(west).toBeLessThan(4);
+    expect(r.wardenPosts.map((p) => [p.doorId, p.people, p.occupants]).sort()).toEqual([
+      ["d-e", 4 - west, 4],
+      ["d-w", west, 4],
+    ]);
   });
 
   it("blocks the stair most occupants would use, and that costs time", () => {
@@ -237,7 +273,7 @@ describe("the walk", () => {
     expect(blocked.occupants.every((o) => o.stair === "es")).toBe(true);
     expect(blocked.timeToClearS).toBeGreaterThan(open.timeToClearS);
     expect(blocked.wardenPosts).toEqual([
-      { roomId: "s", label: "Suite 501", doorId: "d-s", nodeId: "s1", occupants: 5 },
+      { roomId: "s", label: "Suite 501", doorId: "d-s", nodeId: "s1", people: 5, occupants: 5 },
     ]);
     expect(blocked.scenario.rule).toBe("West Stair is the stair most occupants would use (5 of 5), so the scenario blocks it");
   });

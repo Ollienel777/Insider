@@ -176,21 +176,29 @@ export function DrillPanel({
         {report.wardenPosts.length > 0 ? (
           <ul data-testid="warden-posts" className="flex flex-col">
             {report.wardenPosts.map((post, i) => (
-              <li key={post.roomId} className="grid grid-cols-[32px_minmax(0,1fr)_auto] items-baseline gap-2 border-b border-border py-1.5 text-sm last:border-b-0">
+              <li
+                key={`${post.roomId}>${post.nodeId}`}
+                data-testid="warden-post"
+                className="grid grid-cols-[32px_minmax(0,1fr)_auto] items-baseline gap-2 border-b border-border py-1.5 text-sm last:border-b-0"
+              >
                 <span className="font-mono text-text-1">W{i + 1}</span>
                 <span className="flex flex-col">
                   <span className="text-text-1">{post.label}</span>
                   <span className="font-mono text-xs text-text-2">{post.doorId ? `door ${post.doorId}` : "at its way out"}</span>
                 </span>
-                <span className="font-mono text-text-2">
-                  {post.occupants} {post.occupants === 1 ? "person" : "people"}
-                </span>
+                <span className="font-mono text-text-2">{wardenCount(post)}</span>
               </li>
             ))}
           </ul>
         ) : (
           <p className="text-sm text-text-2">No zone has a way out to post a warden at.</p>
         )}
+        {report.wardenPosts.some((p) => p.people !== p.occupants) ? (
+          <p data-testid="warden-note" className="text-sm text-text-2">
+            A room whose people leave by more than one door has a post at each. Each count is the people who leave by
+            that door.
+          </p>
+        ) : null}
       </section>
 
       {report.stranded.length > 0 ? (
@@ -226,16 +234,27 @@ export function DrillPanel({
 
 /**
  * The bottleneck's figures as an operator reads them. The queue is booked to the room people wait to get into
- * or along (`Bottleneck`), so the line never puts it "in" the room; and the sum of everyone's waits is
- * person-seconds, so the line leads with the longest single wait, a time on the clock.
+ * or along (`Bottleneck`), so the line never puts it "in" the room. The sum of everyone's waits is
+ * person-seconds; `mostWaitedS` is one person's waits added together over every stop, so the line says so and
+ * never calls it one wait.
  */
 export function bottleneckLine(b: NonNullable<DrillReport["bottleneck"]>, headcount: number): string {
   const people = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "person" : "people"}`;
+  // Waits are to the whole second, so a real wait under half a second reads "under 1", never "0".
+  const total = b.personSeconds === 0 ? "under 1 person-second" : `${b.personSeconds.toLocaleString("en-US")} person-seconds`;
+  const most = b.mostWaitedS === 0 ? "under 1 s" : seconds(b.mostWaitedS);
   return (
-    `${people(b.waiters)} waited to get into or along it, up to ${b.peakQueue.toLocaleString("en-US")} at once. ` +
-    `The longest wait was ${seconds(b.longestWaitS)} (${b.personSeconds.toLocaleString("en-US")} person-seconds in all). ` +
+    `${people(b.waiters)} waited to get into or along it, up to ${b.peakQueue.toLocaleString("en-US")} at once, ` +
+    `${total} in all. ` +
+    `The most any one person waited, every stop added together, was ${most}. ` +
     `${b.throughput.toLocaleString("en-US")} of ${headcount.toLocaleString("en-US")} pass through it.`
   );
+}
+
+/** "3 people" when the whole room leaves by the post's door; "21 of 42 people" when only some of it does. */
+export function wardenCount(post: DrillReport["wardenPosts"][number]): string {
+  const noun = post.occupants === 1 ? "person" : "people";
+  return post.people === post.occupants ? `${post.people} ${noun}` : `${post.people} of ${post.occupants} ${noun}`;
 }
 
 /** "2 in Suite 502: no open stair is reachable from their room", one line per room and reason. */

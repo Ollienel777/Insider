@@ -147,7 +147,7 @@ export function DrillBoard({ floor, report, simS }: { floor: FloorGraph; report:
         const p = at(post.nodeId);
         return (
           <g
-            key={post.roomId}
+            key={`${post.roomId}>${post.nodeId}`}
             data-testid="warden-mark"
             data-node={post.nodeId}
             aria-hidden

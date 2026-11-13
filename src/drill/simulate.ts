@@ -57,7 +57,7 @@ export interface DrillOccupant {
   distanceM: number;
   /** Seconds after the alarm that they enter the stair; null when stranded. */
   clearedAtS: number | null;
-  /** Seconds spent queued at a full node. */
+  /** Seconds of walking lost held at full nodes (see `walk`), to the hundredth. */
   waitedS: number;
   /** Position at each tick, from 0 to `clearedAtS`, for the drill view to play back. */
   track: readonly { x: number; y: number }[];
@@ -71,13 +71,20 @@ export interface DrillZone {
   clearedAtS: number | null;
 }
 
+/**
+ * A warden post: one for each way out of an occupied room that anyone leaves by, so no one's way out
+ * goes unwatched. A room with two ways out in use gets two posts.
+ */
 export interface WardenPost {
   roomId: string;
   label: string;
-  /** The door more of the room's occupants leave through than any other (the lower key on a tie); null when the way out has no door. */
+  /** The door of this way out; null when the way out has no door. */
   doorId: string | null;
   /** Where the warden stands: the room's side of that way out. */
   nodeId: string;
+  /** How many of the room's occupants leave by this way out. */
+  people: number;
+  /** How many occupants the room holds, by every way out. */
   occupants: number;
 }
 
@@ -98,16 +105,21 @@ export interface Bottleneck {
   nodeId: string;
   /**
    * Person-seconds spent queued to enter any of the room's nodes: the sum, over
-   * everyone, of the seconds each waited. Not a span of time on the clock.
+   * everyone, of the seconds each waited, to the whole second. Not a span of time on the clock.
    */
   personSeconds: number;
-  /** The most people queued at once to enter any of the room's nodes. */
+  /** The most people queued at once to enter any of the room's nodes (held there at the end of one tick). */
   peakQueue: number;
   /** Distinct people who queued for any of the room's nodes. */
   waiters: number;
-  /** The most seconds any one person spent queued for the room's nodes, in all. */
-  longestWaitS: number;
-  /** Distinct people who entered any of the room's nodes. */
+  /**
+   * The most seconds any one person spent queued for the room's nodes, all of
+   * their waits added together, to the whole second. One person's total over
+   * several stops, not one unbroken wait: in a stop-start queue a person waits,
+   * moves a node, and waits again.
+   */
+  mostWaitedS: number;
+  /** Distinct people who were in any of the room's nodes on their way out: who entered one, and who started in one. */
   throughput: number;
 }
 
@@ -251,7 +263,8 @@ const remaining = (w: Walker) => w.legs.slice(w.leg).reduce((s, m) => s + m, 0) 
  * Walks everyone to their stair, a tick at a time. In each tick the walkers
  * nearest their stair move first, so the front of a queue goes through first;
  * a walker who reaches a node that has already admitted `NODE_CAPACITY`
- * people this tick waits at its threshold.
+ * people this tick waits at its threshold for the rest of the tick. A wait is
+ * walking time lost: the part of the tick left when they were stopped.
  */
 interface WalkTally {
   /** Person-seconds queued to enter each node. */
@@ -262,7 +275,7 @@ interface WalkTally {
   roomPeaks: Map<string, number>;
   /** Seconds each walker spent queued for any of a room's nodes, by room id, then walker id. */
   roomWaiters: Map<string, Map<string, number>>;
-  /** The distinct walkers who entered any of a room's nodes, by room id. */
+  /** The distinct walkers who started in or entered any of a room's nodes, by room id. */
   roomThrough: Map<string, Set<string>>;
 }
 
@@ -276,6 +289,10 @@ function walk(g: Graph, walkers: Walker[]): WalkTally {
   for (const w of walkers) {
     w.track.push(positionOf(g, w));
     if (w.legs.length === 0) w.clearedAt = 0;
+    // Someone who starts in a room passes through it too, though they never enter one of its nodes.
+    const start = roomThrough.get(roomOf(w.path[0])) ?? new Set<string>();
+    start.add(w.id);
+    roomThrough.set(roomOf(w.path[0]), start);
   }
   const step = WALK_SPEED_M_S * TICK_S;
   for (let t = 1; walkers.some((w) => w.clearedAt === null); t++) {
@@ -297,14 +314,21 @@ function walk(g: Graph, walkers: Walker[]): WalkTally {
         const next = w.path[w.leg + 1];
         const used = entered.get(next) ?? 0;
         if (used >= NODE_CAPACITY) {
+          // Held at the threshold for the rest of the tick. The wait is the time it costs them: the walking they
+          // could not use this tick, which is none when they reach the threshold just as the tick ends, since next
+          // tick they go in and still walk a full step. At their stair it is the whole tick, since they go in a
+          // tick later, and going in is the end of their walk.
+          const held = w.leg + 1 === w.legs.length ? TICK_S : (budget - room) / WALK_SPEED_M_S;
           w.along = w.legs[w.leg];
-          w.waited += TICK_S;
-          waits.set(next, (waits.get(next) ?? 0) + TICK_S);
-          queued.set(next, (queued.get(next) ?? 0) + 1);
-          const waiting = roomWaiters.get(roomOf(next)) ?? new Map<string, number>();
-          waiting.set(w.id, (waiting.get(w.id) ?? 0) + TICK_S);
-          roomWaiters.set(roomOf(next), waiting);
           budget = 0;
+          if (held > 1e-6) {
+            w.waited += held;
+            waits.set(next, (waits.get(next) ?? 0) + held);
+            queued.set(next, (queued.get(next) ?? 0) + 1);
+            const waiting = roomWaiters.get(roomOf(next)) ?? new Map<string, number>();
+            waiting.set(w.id, (waiting.get(w.id) ?? 0) + held);
+            roomWaiters.set(roomOf(next), waiting);
+          }
           break;
         }
         entered.set(next, used + 1);
@@ -457,7 +481,7 @@ export function simulateDrill(building: Building, floor: FloorGraph, options: Dr
       path: w ? w.path : [],
       distanceM: w ? round2(w.legs.reduce((s, m) => s + m, 0)) : 0,
       clearedAtS: w ? w.clearedAt : null,
-      waitedS: w ? w.waited : 0,
+      waitedS: w ? round2(w.waited) : 0,
       track: w ? w.track : [],
     };
   });
@@ -487,16 +511,19 @@ export function simulateDrill(building: Building, floor: FloorGraph, options: Dr
       found.n += 1;
       exits.set(key, found);
     }
-    const best = [...exits.entries()].sort((a, b) => b[1].n - a[1].n || a[0].localeCompare(b[0]))[0];
-    if (!best) return [];
-    return [{ roomId: z.roomId, label: z.label, doorId: best[1].doorId, nodeId: best[1].nodeId, occupants: z.occupants }];
+    // Every way out anyone takes, the busiest first (then the lower key).
+    return [...exits.entries()]
+      .sort((a, b) => b[1].n - a[1].n || a[0].localeCompare(b[0]))
+      .map(([, e]) => ({ roomId: z.roomId, label: z.label, doorId: e.doorId, nodeId: e.nodeId, people: e.n, occupants: z.occupants }));
   });
 
   // The bottleneck is a room: the one with the most person-seconds queued for it, then the most people through it, then the
   // lower room id. Only a room someone queued in is one; with no queue there is none. Its figures are the
-  // whole room's, and the board marks the room's node with the most queued time (then through, then id).
+  // whole room's, and the board marks the room's node with the most queued time (then through, then id). Waits are
+  // fractions of a tick, so they are compared to the hundredth and reported to the whole second.
   const byRoom = new Map<string, { nodeId: string; personSeconds: number }>();
-  for (const [nodeId, wait] of [...waits.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+  for (const [nodeId, exact] of [...waits.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const wait = round2(exact);
     if (wait === 0) continue;
     const roomId = g.nodes.get(nodeId)!.roomId;
     const room = byRoom.get(roomId);
@@ -505,7 +532,7 @@ export function simulateDrill(building: Building, floor: FloorGraph, options: Dr
       continue;
     }
     const best = room.nodeId;
-    if (wait > waits.get(best)! || (wait === waits.get(best)! && (through.get(nodeId) ?? 0) > (through.get(best) ?? 0))) {
+    if (wait > round2(waits.get(best)!) || (wait === round2(waits.get(best)!) && (through.get(nodeId) ?? 0) > (through.get(best) ?? 0))) {
       room.nodeId = nodeId;
     }
     room.personSeconds += wait;
@@ -516,10 +543,10 @@ export function simulateDrill(building: Building, floor: FloorGraph, options: Dr
       roomId,
       label: label(room.nodeId),
       nodeId: room.nodeId,
-      personSeconds: room.personSeconds,
+      personSeconds: Math.round(room.personSeconds),
       peakQueue: roomPeaks.get(roomId) ?? 0,
       waiters: roomWaiters.get(roomId)?.size ?? 0,
-      longestWaitS: Math.max(0, ...(roomWaiters.get(roomId)?.values() ?? [])),
+      mostWaitedS: Math.round(Math.max(0, ...(roomWaiters.get(roomId)?.values() ?? []))),
       throughput: roomThrough.get(roomId)?.size ?? 0,
     };
     if (
