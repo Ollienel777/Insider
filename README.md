@@ -12,16 +12,16 @@ CoStar "AI for the Built World", LangChain "Best use of deepagents", Amazon
 
 ![The run screen: the player is seen by camera C2, the alarm jumps to Alert, the Security Chief's re-plan is in the side panel, and the Why card for guard G4 names the Vexcel and CoStar fields that put it there](docs/screenshots/run-why-card.png)
 
-> **Everything in this repo runs with no API keys.** No CoStar, Vexcel,
-> Matterport or Anthropic key was available while we built it, so every
-> screenshot here is fake mode: fixture buildings, a hand-authored floor and
-> recorded model turns. The live adapters are written and unit-tested against
-> stubs, but **none has been run against the real service**. The top bar's
+> **Everything in this repo runs with no API keys.** Every screenshot here is
+> fake mode: fixture buildings, a hand-authored floor and recorded model
+> turns. The live CoStar, Vexcel, Matterport and Anthropic paths are written
+> and unit-tested against stubs, but **none has been run against the real
+> service**. The top bar's
 > `FIXTURES` chip says so on every screen. [What runs on what](#sponsor-technology-and-where-it-lives).
 
 ## The story
 
-Pick a building in Los Angeles. The agent reads it. **1974** means key locks
+Pick a building in Los Angeles. An agent has read it. **1974** means key locks
 and analog cameras that sweep. **Class A** means four guards on tight rounds.
 **Floor 22** is mostly vacant, so suites 2202 to 2210 are dark and quiet. The
 **loading dock** on the aerial is your way in. The mission is inspired by a
@@ -44,8 +44,8 @@ scenario, a time to clear, the queue, and where to post wardens.
 - **The player**: someone who wants a story-driven heist set in a real kind of
   building, in a browser tab, in ten minutes.
 - **The fire safety director**: LA and Houston fire rules require regular
-  high-rise evacuation drills. Drill Mode turns data CoStar already holds into a drill
-  scenario with no site visit and no headset. It is a planning aid, not a
+  high-rise evacuation drills. Drill Mode turns data CoStar already holds
+  into a drill scenario with no site visit and no headset. It is a planning aid, not a
   life-safety calculation, and the screen says so.
 
 **Taste rules we hold to.** No tenant data: the CoStar adapter never requests
@@ -70,13 +70,13 @@ Matterport runs only in the browser.
 
 ```mermaid
 flowchart LR
-  subgraph Data["Sponsor data, each behind an adapter with a fake"]
+  subgraph Data["Sponsor data (adapters)"]
     CS["CoStar: building record"]
     VX["Vexcel: aerial and entries"]
     MP["Matterport: sweeps and rooms"]
   end
 
-  subgraph Ahead["Run ahead of the demo: npm run build:levels"]
+  subgraph Ahead["Ahead of time: build:levels"]
     LB["Level Builder, a deepagents agent"]
     DA["subagent: data-analyst"]
     GM["subagent: game-master"]
@@ -104,7 +104,7 @@ flowchart LR
   MP --> PL
   MF --> PL
 
-  subgraph Live["One structured model call each, 4 s timeout, recorded fallback"]
+  subgraph Live["Server: model calls"]
     CR["Crew"]
     CH["Security Chief"]
     NA["Drill narrator"]
@@ -114,6 +114,10 @@ flowchart LR
   UI -- "alarm change" --> CH
   UI -- "drill facts" --> NA
 ```
+
+Every model call on the demo path is a single structured call with a 4 s
+timeout and a recorded fallback; the Level Builder's agent loop never runs
+during the demo.
 
 1. **The rules table decides the numbers.**
    [`deriveSecurityProfile`](src/level/rules.ts) maps fields to level
@@ -134,7 +138,7 @@ flowchart LR
    engine's own decision before any model answers.
 4. **Scan data stays in the browser.** The Matterport floor graph is built in
    the page and never sent to the server or a model. The Crew and the Chief
-   get zone ids, the guard roster and the alarm state:
+   see the manifest's zones and guard roster, never nodes or coordinates:
    [`/api/crew`](src/app/api/crew/route.ts) reads only the building id and the
    order, and [`/api/chief`](src/app/api/chief/route.ts) refuses a body with
    any field outside its strict schema.
@@ -149,8 +153,8 @@ fake from the environment and exports one interface. **Fake** means it answers
 from files in [`fixtures/`](fixtures/). **Live** means it calls the service,
 and it is chosen only when the mode is `live` and the keys are set. When a
 live CoStar, Vexcel or Matterport call fails, the fake takes over from then
-on and the mode chip says so; a model call that fails or times out is
-answered by its recording.
+on and the app flags it; a model call that fails or times out is answered by
+its recording.
 
 **Status in this repo: built against recorded fixtures; live mode needs
 keys.** No live path has been run against the real service. Each live
@@ -160,11 +164,11 @@ stubbed `fetch` or SDK.
 
 | technology | what it does in the product | code | fake (what you see today) | live |
 |---|---|---|---|---|
-| **CoStar** building data | Year built, class, stories, floor area and available suites become the security era, guard force, staged floor, quiet and crowded zones, and the drill headcount | [`src/adapters/costar/`](src/adapters/costar/index.ts): `getCoStar`, `selectCoStar`; [`live.ts`](src/adapters/costar/live.ts) `createLiveCoStar`; [`mapping.ts`](src/adapters/costar/mapping.ts) `toBuilding`, `REQUESTED_FIELDS`. Consumed by [`src/level/rules.ts`](src/level/rules.ts) and [`src/drill/occupancy.ts`](src/drill/occupancy.ts) | Five invented buildings at plausible LA and Houston blocks, [`fixtures/costar/buildings.json`](fixtures/costar/buildings.json) | `COSTAR_MODE=live` with `COSTAR_API_BASE` and `COSTAR_API_KEY`. Not run |
+| **CoStar** building data | Year built, class, stories, floor area and available suites become the security era, guard force, staged floor, quiet and crowded zones, and the drill headcount | [`src/adapters/costar/`](src/adapters/costar/index.ts): `getCoStar`, `selectCoStar`; [`live.ts`](src/adapters/costar/live.ts) `createLiveCoStar`; [`mapping.ts`](src/adapters/costar/mapping.ts) `toBuilding`, `REQUESTED_FIELDS`. The record is read by [`src/level/rules.ts`](src/level/rules.ts) and [`src/drill/occupancy.ts`](src/drill/occupancy.ts) | Five invented buildings at plausible LA and Houston blocks, [`fixtures/costar/buildings.json`](fixtures/costar/buildings.json) | `COSTAR_MODE=live` with `COSTAR_API_BASE` and `COSTAR_API_KEY`. Not run |
 | **Vexcel** aerial imagery | Tagged entries (dock, garage, lobby, roof, service) become the level's ways in and out, and the Scout screen | [`src/adapters/vexcel/`](src/adapters/vexcel/index.ts): `getVexcel`, `selectVexcel`; [`live.ts`](src/adapters/vexcel/live.ts) `createLiveVexcel`; [`mapping.ts`](src/adapters/vexcel/mapping.ts) `toAerial`. Served by [`/api/buildings/[id]/aerial`](src/app/api/buildings/[id]/aerial/route.ts) | A massing drawn as SVG from each building's footprint and height, with hand-placed entry tags, [`fixtures/vexcel/`](fixtures/vexcel/) | `VEXCEL_MODE=live` with `VEXCEL_API_BASE` and `VEXCEL_API_KEY`. Imagery is proxied, never stored. Not run |
 | **Matterport** 3D scans | Sweeps and rooms become the board: nodes, edges, doors and sightlines | [`src/adapters/matterport/`](src/adapters/matterport/index.ts) (browser only): `getMatterport`, `withFixtureFloor`; [`live.ts`](src/adapters/matterport/live.ts) `createLiveMatterport`; [`mapping.ts`](src/adapters/matterport/mapping.ts) `toFloorGraph` from Showcase SDK `Sweep.data` and `Room.data` | A hand-authored floor for the demo building, [`fixtures/floors/F1.json`](fixtures/floors/F1.json). It is fiction: no Matterport content is in the repo | `NEXT_PUBLIC_MATTERPORT_MODE=live` with `NEXT_PUBLIC_MATTERPORT_SDK_KEY`. Not run |
 | **LangChain `deepagents`** | The Level Builder: `createDeepAgent` with a todo list, two subagents (`data-analyst`, `game-master`) and six tools (`get_building`, `get_available_space`, `get_aerial_entries`, `derive_security_profile`, `list_missions`, `write_manifest`) | [`src/agents/builder/builder.ts`](src/agents/builder/builder.ts) `buildLevel`; tools in [`tools.ts`](src/agents/builder/tools.ts); prompts in [`prompts.ts`](src/agents/builder/prompts.ts); trace in [`trace.ts`](src/agents/builder/trace.ts); run by [`scripts/build-levels.mts`](scripts/build-levels.mts) | The real deep agent runs, graph, todos, subagent dispatch and tools included, against the fake adapters. Only the model's turns are replayed, by [`ScriptedChatModel`](src/adapters/llm/scripted.ts) from [`fixtures/llm/scripts/builder-F1.json`](fixtures/llm/scripts/builder-F1.json). The output is [`data/levels/F1.json`](data/levels/F1.json) and its trace | The same agent on Claude through `@langchain/anthropic`. Not run |
-| **Anthropic Claude** | The model for every agent: the Level Builder, and one structured call each for the Crew, the Security Chief and the drill narrator | [`src/adapters/llm/`](src/adapters/llm/index.ts): `selectChatModel` in [`select.ts`](src/adapters/llm/select.ts), `createAnthropicModel` in [`anthropic.ts`](src/adapters/llm/anthropic.ts), `structuredCall` in [`structured.ts`](src/adapters/llm/structured.ts). Agents: [`crew`](src/agents/crew/crew.ts) `briefCrew`, [`chief`](src/agents/chief/chief.ts) `replanChief`, [`drill`](src/agents/drill/narrator.ts) `narrateDrill` | Recorded replies: keyword-routed for the Crew ([`fixtures/llm/crew-F1.json`](fixtures/llm/crew-F1.json)), per alarm transition then a deterministic [template](src/agents/chief/template.ts) for the Chief ([`chief-F1.json`](fixtures/llm/chief-F1.json)), per drill for the narrator ([`drill-F1.json`](fixtures/llm/drill-F1.json)). The UI marks each with a `RECORDED` chip | `LLM_MODE=live` with `ANTHROPIC_API_KEY`; default model `claude-sonnet-4-6`; on a 4 s timeout or a bad answer the recording answers instead. Not run |
+| **Anthropic Claude** | The model for every agent: the Level Builder, and one structured call each for the Crew, the Security Chief and the drill narrator | [`src/adapters/llm/`](src/adapters/llm/index.ts): `selectChatModel` in [`select.ts`](src/adapters/llm/select.ts), `createAnthropicModel` in [`anthropic.ts`](src/adapters/llm/anthropic.ts), `structuredCall` in [`structured.ts`](src/adapters/llm/structured.ts). Agents: [`crew`](src/agents/crew/crew.ts) `briefCrew`, [`chief`](src/agents/chief/chief.ts) `replanChief`, [`drill`](src/agents/drill/narrator.ts) `narrateDrill` | Recorded replies: keyword-routed for the Crew ([`fixtures/llm/crew-F1.json`](fixtures/llm/crew-F1.json)), per alarm transition then a deterministic [template](src/agents/chief/template.ts) for the Chief ([`chief-F1.json`](fixtures/llm/chief-F1.json)), per drill for the narrator ([`drill-F1.json`](fixtures/llm/drill-F1.json)). The UI labels each answer recorded or rule-based | `LLM_MODE=live` with `ANTHROPIC_API_KEY`; default model `claude-sonnet-4-6`; on a 4 s timeout or a bad answer the recording answers instead. Not run |
 | **Amazon Bedrock** | An alternative model provider | [`src/adapters/llm/bedrock.ts`](src/adapters/llm/bedrock.ts) `createBedrockModel` (`ChatBedrockConverse` from `@langchain/aws`) | Not used | `LLM_PROVIDER=bedrock` and refused unless `BEDROCK_ENABLED=1`. Not run |
 
 ## Run it
