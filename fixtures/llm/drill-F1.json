@@ -1,0 +1,72 @@
+{
+  "buildingId": "F1",
+  "note": "Recorded drill narratives for Halvorsen Tower, read by src/agents/drill/recorded.ts. Each answers only the exact facts it was recorded for (src/drill/facts.ts); src/agents/drill/narrator.test.ts checks every recording against simulateDrill on the fixture floor, so a change to the simulation that moves a number fails there instead of putting a stale sentence on screen.",
+  "narratives": [
+    {
+      "id": "floor-22-staged",
+      "facts": {
+        "buildingId": "F1",
+        "floor": 22,
+        "headcount": 6,
+        "blockedStair": "West Stair (Stair B)",
+        "wouldUse": 3,
+        "openStairs": ["East Stair (Stair A)"],
+        "timeToClearS": 54,
+        "baselineS": 46,
+        "allClear": true,
+        "stranded": 0,
+        "bottleneck": { "label": "Dock Corridor", "waitS": 3, "peakQueue": 1, "throughput": 6 },
+        "zones": [
+          { "label": "Server Closet", "occupants": 3, "clearedAtS": 54 },
+          { "label": "Records Room", "occupants": 3, "clearedAtS": 42 }
+        ],
+        "wardenPosts": [
+          { "label": "Server Closet", "doorId": "d-server-closet" },
+          { "label": "Records Room", "doorId": "d-records-room" }
+        ]
+      },
+      "narrative": {
+        "scenario": "Floor 22 is almost all vacant, so CoStar's occupied area puts 6 people on it: 3 in the Server Closet and 3 in the Records Room. Each stair would take 3 of them; the drill blocks West Stair (Stair B), the one whose loss costs more time, and all 6 leave by East Stair (Stair A). The floor is in a stair in 54 s, 8 s longer than with both stairs open, and the longest queue is in the Dock Corridor, never more than one person deep.",
+        "recommendations": [
+          "Post a warden at the Server Closet door (d-server-closet): its 3 people are the last into a stair, at 54 s.",
+          "Post a warden at the Records Room door (d-records-room) to turn its 3 people toward East Stair (Stair A) while West Stair (Stair B) is out.",
+          "Keep the Dock Corridor clear during the drill: all 6 people pass through it."
+        ]
+      }
+    },
+    {
+      "id": "floor-21-busiest",
+      "facts": {
+        "buildingId": "F1",
+        "floor": 21,
+        "headcount": 99,
+        "blockedStair": "East Stair (Stair A)",
+        "wouldUse": 57,
+        "openStairs": ["West Stair (Stair B)"],
+        "timeToClearS": 111,
+        "baselineS": 78,
+        "allClear": true,
+        "stranded": 0,
+        "bottleneck": { "label": "Main Corridor", "waitS": 1108, "peakQueue": 20, "throughput": 78 },
+        "zones": [
+          { "label": "Open Office 2210", "occupants": 26, "clearedAtS": 82 },
+          { "label": "Suites 2202–2205", "occupants": 42, "clearedAtS": 61 },
+          { "label": "Suites 2206–2209", "occupants": 31, "clearedAtS": 111 }
+        ],
+        "wardenPosts": [
+          { "label": "Open Office 2210", "doorId": "d-2210-south" },
+          { "label": "Suites 2202–2205", "doorId": "d-2202" },
+          { "label": "Suites 2206–2209", "doorId": "d-2206" }
+        ]
+      },
+      "narrative": {
+        "scenario": "Floor 21 has no space listed as available, so CoStar's occupied area puts 99 people on it: 42 in Suites 2202–2205, 31 in Suites 2206–2209 and 26 in Open Office 2210. East Stair (Stair A) would take 57 of them, so the drill blocks it and everyone leaves by West Stair (Stair B). The floor is in a stair in 111 s, 33 s longer than with both stairs open, and the Main Corridor is the choke point, with up to 20 people queued for it at once.",
+        "recommendations": [
+          "Post a warden at the Suites 2206–2209 door (d-2206): its 31 people are the last into a stair, at 111 s.",
+          "Put a second warden in the Main Corridor to keep the queue moving: 78 of the 99 pass through it, with up to 20 waiting at once.",
+          "Post a warden at the Open Office 2210 door (d-2210-south) to turn its 26 people toward West Stair (Stair B) while East Stair (Stair A) is out."
+        ]
+      }
+    }
+  ]
+}
