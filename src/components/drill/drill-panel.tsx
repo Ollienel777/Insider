@@ -116,8 +116,8 @@ export function DrillPanel({
               {report.bottleneck.label}
             </p>
             <p className="text-sm text-text-2">
-              Up to {report.bottleneck.peakQueue} queued at once, {seconds(report.bottleneck.waitS)} of waiting in all;{" "}
-              {report.bottleneck.throughput} of {report.headcount.count} pass through.
+              Across the room, up to {report.bottleneck.peakQueue} queued at once, {seconds(report.bottleneck.waitS)} of
+              waiting in all; {report.bottleneck.throughput} of {report.headcount.count} pass through it.
             </p>
           </>
         ) : (

@@ -81,15 +81,21 @@ export interface WardenPost {
   occupants: number;
 }
 
+/**
+ * The room where the most time was spent queued. Every figure is the whole
+ * room's, over all of its nodes, so a sentence about the room is true of it.
+ */
 export interface Bottleneck {
-  nodeId: string;
-  /** The room the node is in. */
+  roomId: string;
+  /** The room's label. */
   label: string;
-  /** Occupant-seconds spent queued to enter it. */
+  /** The room's node with the most queued time, where the board marks the queue. */
+  nodeId: string;
+  /** Occupant-seconds spent queued to enter any of the room's nodes. */
   waitS: number;
-  /** The most people queued for it at once. */
+  /** The most people queued at once, anywhere in the room. */
   peakQueue: number;
-  /** People who passed through it. */
+  /** Distinct people who entered any of the room's nodes. */
   throughput: number;
 }
 
@@ -121,7 +127,7 @@ export interface DrillReport {
   /** True when every occupant reached a stair. */
   allClear: boolean;
   zones: readonly DrillZone[];
-  /** The node with the most queued occupant-seconds; null when nobody queued. */
+  /** The room with the most queued occupant-seconds, with the whole room's figures; null when nobody queued. */
   bottleneck: Bottleneck | null;
   wardenPosts: readonly WardenPost[];
   /** Everyone who cannot reach an open stair, and why. */
@@ -235,10 +241,23 @@ const remaining = (w: Walker) => w.legs.slice(w.leg).reduce((s, m) => s + m, 0) 
  * a walker who reaches a node that has already admitted `NODE_CAPACITY`
  * people this tick waits at its threshold.
  */
-function walk(g: Graph, walkers: Walker[]): { waits: Map<string, number>; peaks: Map<string, number>; through: Map<string, number> } {
+interface WalkTally {
+  /** Occupant-seconds queued to enter each node. */
+  waits: Map<string, number>;
+  /** People who entered each node. */
+  through: Map<string, number>;
+  /** The most people queued at once for any of a room's nodes, by room id. */
+  roomPeaks: Map<string, number>;
+  /** The distinct walkers who entered any of a room's nodes, by room id. */
+  roomThrough: Map<string, Set<string>>;
+}
+
+function walk(g: Graph, walkers: Walker[]): WalkTally {
   const waits = new Map<string, number>();
-  const peaks = new Map<string, number>();
   const through = new Map<string, number>();
+  const roomPeaks = new Map<string, number>();
+  const roomThrough = new Map<string, Set<string>>();
+  const roomOf = (nodeId: string) => g.nodes.get(nodeId)!.roomId;
   for (const w of walkers) {
     w.track.push(positionOf(g, w));
     if (w.legs.length === 0) w.clearedAt = 0;
@@ -272,6 +291,9 @@ function walk(g: Graph, walkers: Walker[]): { waits: Map<string, number>; peaks:
         }
         entered.set(next, used + 1);
         through.set(next, (through.get(next) ?? 0) + 1);
+        const seen = roomThrough.get(roomOf(next)) ?? new Set<string>();
+        seen.add(w.id);
+        roomThrough.set(roomOf(next), seen);
         budget -= room;
         w.leg += 1;
         w.along = 0;
@@ -282,9 +304,12 @@ function walk(g: Graph, walkers: Walker[]): { waits: Map<string, number>; peaks:
       }
       w.track.push(positionOf(g, w));
     }
-    for (const [id, n] of queued) peaks.set(id, Math.max(peaks.get(id) ?? 0, n));
+    // Each walker queues for one node at most per tick, so a room's sum counts nobody twice.
+    const inRoom = new Map<string, number>();
+    for (const [id, n] of queued) inRoom.set(roomOf(id), (inRoom.get(roomOf(id)) ?? 0) + n);
+    for (const [room, n] of inRoom) roomPeaks.set(room, Math.max(roomPeaks.get(room) ?? 0, n));
   }
-  return { waits, peaks, through };
+  return { waits, through, roomPeaks, roomThrough };
 }
 
 // ---- the drill --------------------------------------------------------------
@@ -401,7 +426,7 @@ export function simulateDrill(building: Building, floor: FloorGraph, options: Dr
     }
     walkers.push(walkerOf(g, o.id, route.path));
   }
-  const { waits, peaks, through } = walk(g, walkers);
+  const { waits, through, roomPeaks, roomThrough } = walk(g, walkers);
   const byId = new Map(walkers.map((w) => [w.id, w]));
 
   const occupants: DrillOccupant[] = placement.occupants.map((o) => {
@@ -449,11 +474,34 @@ export function simulateDrill(building: Building, floor: FloorGraph, options: Dr
     return [{ roomId: z.roomId, label: z.label, doorId: best[1].doorId, nodeId: best[1].nodeId, occupants: z.occupants }];
   });
 
-  // Only a node someone queued for is a bottleneck; with no queue there is none.
+  // The bottleneck is a room: the one with the most queued time, then the most people through it, then the
+  // lower room id. Only a room someone queued in is one; with no queue there is none. Its figures are the
+  // whole room's, and the board marks the room's node with the most queued time (then through, then id).
+  const byRoom = new Map<string, { nodeId: string; waitS: number }>();
+  for (const [nodeId, wait] of [...waits.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    if (wait === 0) continue;
+    const roomId = g.nodes.get(nodeId)!.roomId;
+    const room = byRoom.get(roomId);
+    if (!room) {
+      byRoom.set(roomId, { nodeId, waitS: wait });
+      continue;
+    }
+    const best = room.nodeId;
+    if (wait > waits.get(best)! || (wait === waits.get(best)! && (through.get(nodeId) ?? 0) > (through.get(best) ?? 0))) {
+      room.nodeId = nodeId;
+    }
+    room.waitS += wait;
+  }
   let bottleneck: Bottleneck | null = null;
-  for (const [nodeId, n] of [...through.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-    if ((waits.get(nodeId) ?? 0) === 0) continue;
-    const candidate = { nodeId, label: label(nodeId), waitS: waits.get(nodeId) ?? 0, peakQueue: peaks.get(nodeId) ?? 0, throughput: n };
+  for (const [roomId, room] of [...byRoom.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const candidate: Bottleneck = {
+      roomId,
+      label: label(room.nodeId),
+      nodeId: room.nodeId,
+      waitS: room.waitS,
+      peakQueue: roomPeaks.get(roomId) ?? 0,
+      throughput: roomThrough.get(roomId)?.size ?? 0,
+    };
     if (
       !bottleneck ||
       candidate.waitS > bottleneck.waitS ||

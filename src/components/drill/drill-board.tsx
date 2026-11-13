@@ -21,6 +21,10 @@ export function DrillBoard({ floor, report, simS }: { floor: FloorGraph; report:
     return project(n.x, n.y);
   };
   const blocked = report.scenario.blockedStair;
+  // Occupants with no route to an open stair: never walking, drawn where they stand for the whole drill.
+  const cutOff = report.occupants.filter((o) => o.stair === null);
+  const walking = report.occupants.length - cutOff.length;
+  const cutOffNote = cutOff.length > 0 ? `, ${cutOff.length} cut off where they stand` : "";
   const stairNodes = floor.nodes.filter((n) => n.tags.includes("stair"));
   const stairRooms = new Set(stairNodes.map((n) => n.roomId));
   const blockedRoom = blocked ? nodes.get(blocked.nodeId)?.roomId : undefined;
@@ -54,8 +58,8 @@ export function DrillBoard({ floor, report, simS }: { floor: FloorGraph; report:
       role="img"
       aria-label={
         blocked
-          ? `Floor plan: ${report.occupants.length} occupants walking to the open stairs, ${blocked.label} blocked`
-          : `Floor plan: ${report.occupants.length} occupants walking to the stairs`
+          ? `Floor plan: ${walking} occupants walking to the open stairs, ${blocked.label} blocked${cutOffNote}`
+          : `Floor plan: ${walking} occupants walking to the stairs${cutOffNote}`
       }
     >
       {/* Rooms: low tiles, darker than the run board; stairs a step lighter. */}
@@ -186,6 +190,26 @@ export function DrillBoard({ floor, report, simS }: { floor: FloorGraph; report:
           />
         );
       })}
+
+      {/* Occupants who cannot reach an open stair, at their start, in danger red. */}
+      <g data-testid="cut-off" aria-hidden>
+        {cutOff.map((o) => {
+          const p = at(o.startNode);
+          const j = jitterOf(o.id);
+          return (
+            <circle
+              key={o.id}
+              data-testid="cut-off-occupant"
+              data-id={o.id}
+              cx={round(p.x + j.dx)}
+              cy={round(p.y + j.dy)}
+              r="5"
+              style={{ fill: "var(--danger)", stroke: "var(--n-950)" }}
+              strokeWidth="1"
+            />
+          );
+        })}
+      </g>
 
       {/* The occupants. */}
       <g data-testid="occupants" aria-hidden>

@@ -10,7 +10,7 @@ import { drillFacts, simulateDrill, SF_PER_PERSON, type DrillFloorChoice } from 
 import { DrillBoard } from "./drill-board";
 import { DrillPanel, strandedLines } from "./drill-panel";
 import { DRILL_DISCLAIMER, DrillScreen, runDrill } from "./drill-screen";
-import { askNarrator, DrillNarrativePanel, narrativeRequest, type NarrativeAnswer } from "./narrative";
+import { askNarrator, DrillNarrativePanel, keepsWhole, narrativeRequest, type NarrativeAnswer } from "./narrative";
 import { clearedBy, PLAYBACK_BUDGET_S, planNumberedAs, playbackMs, positionAt, seconds, speedFor } from "./playback";
 
 const F1 = FIXTURE_BUILDINGS.find((b) => b.id === "F1")!;
@@ -83,6 +83,35 @@ describe("the drill board", () => {
     expect(text(board(busiest.report, busiest.report.timeToClearS))).toContain("99/99 IN");
   });
 
+  it("draws occupants who are cut off where they stand, in danger red, and counts only the walkers as walking", () => {
+    const building: Building = { ...F1, id: "T1", typicalFloorSf: 4 * SF_PER_PERSON, availableSpace: [] };
+    const floor: FloorGraph = {
+      rooms: [
+        { id: "a", label: "Suite 501", rect: { x: 0, y: 0, w: 10, h: 10 } },
+        { id: "b", label: "Suite 502", rect: { x: 10, y: 0, w: 10, h: 10 } },
+        { id: "st", label: "Stair A", rect: { x: 20, y: 0, w: 5, h: 10 } },
+      ],
+      nodes: [
+        { id: "a1", x: 5, y: 5, roomId: "a", tags: [] },
+        { id: "b1", x: 15, y: 5, roomId: "b", tags: [] },
+        { id: "x", x: 22, y: 5, roomId: "st", tags: ["stair"] },
+      ],
+      edges: [{ a: "a1", b: "x", door: { id: "d-a", lockable: false } }],
+      sightlines: {},
+      source: "fixture",
+    };
+    const report = simulateDrill(building, floor, { floor: 5 });
+    expect(report.stranded).toHaveLength(2);
+    for (const simS of [0, report.timeToClearS]) {
+      const html = renderToStaticMarkup(<DrillBoard floor={floor} report={report} simS={simS} />);
+      expect(html.match(/data-testid="cut-off-occupant"/g)).toHaveLength(2);
+      expect(html).toMatch(/data-testid="cut-off-occupant"[^>]*style="fill:var\(--danger\)/);
+      expect(html).toContain("Floor plan: 2 occupants walking to the stairs, 2 cut off where they stand");
+    }
+    expect(board()).not.toContain("cut-off-occupant");
+    expect(board()).toContain('Floor plan: 6 occupants walking to the open stairs, West Stair (Stair B) blocked"');
+  });
+
   it("marks each warden post and the bottleneck, in tokens only", () => {
     const html = board();
     expect(html.match(/data-testid="warden-mark"/g)).toHaveLength(staged.report.wardenPosts.length);
@@ -120,6 +149,9 @@ describe("the drill panel", () => {
       for (const post of run.report.wardenPosts) expect(t).toContain(`door ${post.doorId}`);
     }
     expect(text(panel(busiest))).toContain("East Stair (Stair A) is the stair most occupants would use (57 of 99)");
+    // The bottleneck's figures are the whole room's, over all of its nodes.
+    expect(text(panel(busiest))).toContain("Across the room, up to 53 queued at once, 2,668 s of waiting in all; 99 of 99 pass through it.");
+    expect(text(panel(staged))).toContain("Across the room, up to 2 queued at once, 8 s of waiting in all; 6 of 6 pass through it.");
   });
 
   it("ticks each zone as its last occupant reaches a stair", () => {
@@ -201,6 +233,11 @@ describe("the narrator request and panel", () => {
     expect(started).toContain('data-testid="narrative-text"');
     // Every word keeps its place before it streams in, so nothing shifts.
     expect(text(started)).toContain("Floor 22 holds 6 people.");
+  });
+
+  it("keeps door ids and hyphenated numbers whole, with or without a digit", () => {
+    for (const word of ["(d-server-closet):", "(d-records-room)", "(d-2210-south)", "2202-2205"]) expect(keepsWhole(word), word).toBe(true);
+    for (const word of ["Stair", "well-lit", "(Stair"]) expect(keepsWhole(word), word).toBe(false);
   });
 
   it("says so when nothing was recorded, offers a retry on an error, and stays off for a live scan", () => {

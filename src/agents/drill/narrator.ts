@@ -39,7 +39,13 @@ naming a room, door id or stair from the facts.
 Use only the numbers, rooms, doors and stairs in the facts; never invent one
 and never round. Times are seconds. When "allClear" is false, say how many
 cannot reach a stair, and never say the floor clears. Plain words, present
-tense, sentence case, no exclamation marks.`;
+tense, sentence case, no exclamation marks.
+
+A zone's "rerouted" is how many of its people would use the blocked stair
+with every stair open. Only those need turning toward an open stair; never
+say a zone with "rerouted" 0 must be turned, and turn every zone whose
+"rerouted" is above 0. The bottleneck is a room, and its "peakQueue",
+"waitS" and "throughput" are the whole room's: state them as the room's.`;
 }
 
 export function narratorMessages(facts: DrillFacts) {

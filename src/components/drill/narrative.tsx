@@ -123,6 +123,11 @@ export function DrillNarrativePanel({
   );
 }
 
+/** A word that must not break at its hyphens: a door id ("(d-server-closet):"), or a hyphenated number ("2202-2205"). */
+export function keepsWhole(word: string): boolean {
+  return /\bd-[a-z0-9-]+/.test(word) || (/\d/.test(word) && word.includes("-"));
+}
+
 function wordsOf(narrative: DrillNarrative): number {
   return [narrative.scenario, ...narrative.recommendations].reduce((n, s) => n + s.split(/\s+/).length, 0);
 }
@@ -141,7 +146,7 @@ function Streamed({ narrative, shown }: { narrative: DrillNarrative; shown: numb
         {words.slice(0, visible).map((word, i) => (
           <Fragment key={i}>
             {i > 0 ? " " : ""}
-            {/\d/.test(word) && word.includes("-") ? <span className="whitespace-nowrap">{word}</span> : word}
+            {keepsWhole(word) ? <span className="whitespace-nowrap">{word}</span> : word}
           </Fragment>
         ))}
         {visible < words.length ? (

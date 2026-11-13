@@ -28,12 +28,23 @@ export const DrillFacts = z
     baselineS: Count,
     allClear: z.boolean(),
     stranded: Count,
+    /** The room where the most time was spent queued; every figure is the whole room's (see `Bottleneck`). */
     bottleneck: z
       .object({ label: Label, waitS: Count, peakQueue: Count, throughput: Count })
       .strict()
       .nullable(),
     zones: z
-      .array(z.object({ label: Label, occupants: Count, clearedAtS: Count.nullable() }).strict())
+      .array(
+        z
+          .object({
+            label: Label,
+            occupants: Count,
+            clearedAtS: Count.nullable(),
+            /** How many of the room's occupants would have used the blocked stair with every stair open, so must be turned. */
+            rerouted: Count,
+          })
+          .strict(),
+      )
       .max(100),
     wardenPosts: z.array(z.object({ label: Label, doorId: z.string().max(80).nullable() }).strict()).max(100),
   })
@@ -45,6 +56,9 @@ export function drillFacts(report: DrillReport, baseline: DrillReport, floor: Fl
   const roomOf = new Map(floor.nodes.map((n) => [n.id, n.roomId]));
   const labelOf = new Map(floor.rooms.map((r) => [r.id, r.label]));
   const stairLabel = (nodeId: string) => labelOf.get(roomOf.get(nodeId) ?? "") ?? nodeId;
+  const blockedNode = report.scenario.blockedStair?.nodeId ?? null;
+  const rerouted = (roomId: string) =>
+    blockedNode === null ? 0 : baseline.occupants.filter((o) => o.roomId === roomId && o.stair === blockedNode).length;
   return {
     buildingId: report.buildingId,
     floor: report.headcount.floor,
@@ -64,7 +78,12 @@ export function drillFacts(report: DrillReport, baseline: DrillReport, floor: Fl
           throughput: report.bottleneck.throughput,
         }
       : null,
-    zones: report.zones.map((z) => ({ label: z.label, occupants: z.occupants, clearedAtS: z.clearedAtS })),
+    zones: report.zones.map((z) => ({
+      label: z.label,
+      occupants: z.occupants,
+      clearedAtS: z.clearedAtS,
+      rerouted: rerouted(z.roomId),
+    })),
     wardenPosts: report.wardenPosts.map((p) => ({ label: p.label, doorId: p.doorId })),
   };
 }
