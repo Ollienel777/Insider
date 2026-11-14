@@ -51,7 +51,8 @@ describe("routeOrder", () => {
 describe("the crew's prompt", () => {
   it("carries the manifest's zone ids and names, the guard roster and the alarm, and nothing of the floor", () => {
     const context = crewContext(manifest);
-    expect(Object.keys(context).sort()).toEqual(["alarm", "buildingId", "guards", "mission", "objective", "zones"]);
+    expect(Object.keys(context).sort()).toEqual(["alarm", "buildingId", "guards", "mission", "objective", "security", "zones"]);
+    expect(context.security).toEqual({ era: "analog", cameraKind: "analog-sweep", cameraCount: 2, lockKind: "key" });
     expect(context.guards).toEqual(["G1", "G2", "G3", "G4"]);
     for (const zone of context.zones) expect(Object.keys(zone).sort()).toEqual(["id", "name"]);
     expect(context.zones.map((z) => z.id)).toContain("objective");
